@@ -36,6 +36,12 @@ var RSMS_FB = (function(){
     }
   }
 
+  // Cloud nodes that are KEYED MAPS (child IDs as keys), not lists. The sync
+  // listeners and warm cache must NOT run Object.values() on these: converting
+  // a keyed map to an array breaks every read-back by child key (ct_remarks
+  // showed "zero comment saved" / vanished after reload).
+  var KEYED_MAPS={ ct_remarks:1 };
+
   // Score key helpers (were missing — caused saveScores crash)
   function _scoreKey(cls, term, sess){
     return 'rsms_scores_'+cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
@@ -714,7 +720,7 @@ var RSMS_FB = (function(){
         if(_sid !== listenSid) return;
         var val = snap.val();
         if(val !== null){
-          var data = Array.isArray(val) ? val.filter(Boolean) : (typeof val==='object' ? Object.values(val).filter(Boolean) : val);
+          var data = Array.isArray(val) ? val.filter(Boolean) : (typeof val==='object' ? (KEYED_MAPS[key] ? val : Object.values(val).filter(Boolean)) : val);
           // Write to BOTH scoped and unscoped keys
           _lsSet(key, data);
           // Trigger UI refresh if portal has the handler
@@ -1040,7 +1046,7 @@ var RSMS_FB = (function(){
             try{ localStorage.setItem('rsms_school', json); }catch(e){}
             if(val.logoUrl) try{ localStorage.setItem('rsms_school_logo', val.logoUrl); }catch(e){}
           } else {
-            var data = Array.isArray(val)?val.filter(Boolean):(typeof val==='object'?Object.values(val).filter(Boolean):val);
+            var data = Array.isArray(val)?val.filter(Boolean):(typeof val==='object'?(KEYED_MAPS[key]?val:Object.values(val).filter(Boolean)):val);
             // Write to BOTH scoped and unscoped
             _lsSet(key, data);
           }

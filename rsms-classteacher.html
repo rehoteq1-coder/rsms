@@ -2199,9 +2199,17 @@ function saveCTRemarks(d){
   rsmsCacheSetRaw('ct_remarks',json);
   if(id){
     localStorage.setItem('rsms_'+id+'_ct_remarks',json);
-    // Sync to Firebase
-    if(typeof firebase!=='undefined'){
-      try{ firebase.database().ref('schools/'+id+'/ct_remarks').set(d); }catch(e){}
+    // Sync to Firebase through the shared module so a failed write is
+    // queued and surfaced instead of dying silently (remarks "claimed saved"
+    // but gone). The module also writes the same scoped cache keys.
+    if(typeof RSMS!=='undefined' && typeof RSMS.saveCTRemarks==='function'){
+      try{ RSMS.saveCTRemarks(d); }catch(e2){}
+    }else if(typeof firebase!=='undefined'){
+      try{
+        firebase.database().ref('schools/'+id+'/ct_remarks').set(d,function(err){
+          if(err) toast('Saved on this device, but could not reach the school database. It will retry.','warn');
+        });
+      }catch(e2){}
     }
   }
 }

@@ -1,5 +1,5 @@
 {
-  "version": "3.3.28",
-  "built": "2026-11-30T19:20:00+01:00",
-  "note": "Result forwarding now travels through the school database: the class teacher's submission (with their comment and signature) reaches the HOD, VP, Principal and Head Teacher on any device, and the published-results flag syncs too. Flow per class type: basic classes (Creche, Baby Class, Nursery, KG, Primary) go class teacher to HOD to Head Teacher publishing; secondary classes (JSS/SSS) go class teacher to HOD to VP to Principal publishing. The Head Teacher and Principal no longer self-approve results ahead of the HOD/VP. Staff login email suggestions improved (full name words instead of initials, so no more a@ or m.t.b@ style addresses); existing logins untouched."
+  "version": "3.3.29",
+  "built": "2026-11-30T19:35:02+01:00",
+  "note": "Fixes the class teacher's remarks vanishing after saving: the live-sync handler was turning the remarks map (keyed by student) into an array, so every read-back after a reload or re-login showed nothing, and the forward dialog counted zero comments even when data existed. Remarks now keep their keyed shape through sync, and a cloud write that fails is queued and surfaced instead of dying silently behind a 'saved' toast. Follows v3.3.28's database rules fix (result_pipeline, signatures, published_results), which still needs publish-rules.sh to go live."
 }
