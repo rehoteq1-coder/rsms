@@ -1,5 +1,5 @@
 {
-  "version": "3.3.29",
-  "built": "2026-11-30T19:35:02+01:00",
-  "note": "Fixes the class teacher's remarks vanishing after saving: the live-sync handler was turning the remarks map (keyed by student) into an array, so every read-back after a reload or re-login showed nothing, and the forward dialog counted zero comments even when data existed. Remarks now keep their keyed shape through sync, and a cloud write that fails is queued and surfaced instead of dying silently behind a 'saved' toast. Follows v3.3.28's database rules fix (result_pipeline, signatures, published_results), which still needs publish-rules.sh to go live."
+  "version": "3.3.30",
+  "built": "2026-11-30T20:11:10+01:00",
+  "note": "HOD result review: the result pipeline now has a View result action on every class card, so the HOD can open the submitted result (each student's subject scores and the class teacher's remark) before approving and forwarding to the Head Teacher or VP. Read-only viewer; no changes to the forwarding flow from v3.3.28 or the remarks fixes in v3.3.29."
 }

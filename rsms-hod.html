@@ -1145,6 +1145,18 @@ function confirmAction(msg,fn){if(window.confirm(msg))fn();}
   </div>
 </div>
 
+<!-- HOD RESULT VIEW MODAL -->
+<div class="modal-ov" id="m-hod-result">
+  <div class="modal" style="max-width:640px;">
+    <div class="modal-handle"></div>
+    <div class="modal-title" id="hod-result-title">Result</div>
+    <div id="hod-result-content" style="max-height:60vh;overflow-y:auto;margin-bottom:12px;"></div>
+    <div class="btn-row" style="justify-content:flex-end;">
+      <button class="btn btn-navy" onclick="closeModal('m-hod-result')">Close</button>
+    </div>
+  </div>
+</div>
+
 <!-- HOD REVIEW MODAL -->
 <div class="modal-ov" id="m-hod-review">
   <div class="modal" style="max-width:600px;">
@@ -1677,6 +1689,9 @@ function _renderHODPipelineBody(){
     // HOD note input
     html+='<div style="margin-bottom:8px;"><input id="hod-note-'+cls.replace(/\s/g,'_')+'" class="fi" style="height:36px;font-size:.8rem;" placeholder="HOD note (optional)..." value="'+(hodNote||'')+'"/></div>';
     html+='<div style="display:flex;gap:8px;">';
+    if(scoreCount>0){
+      html+='<button class="btn btn-navy btn-sm" onclick="hodViewResult(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;">&#128065;&#65039; View result</button>&nbsp;';
+    }
     if(stage>=1&&stage<2){
       html+='<button class="btn btn-gold btn-sm" onclick="hodApproveClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--gold);color:#000;border:none;border-radius:6px;cursor:pointer;">&#9989; Approve & Forward to VP</button>&nbsp;';
       html+='<button onclick="hodReturnClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--redl);color:var(--red);border:1px solid var(--red);border-radius:6px;cursor:pointer;">&#8617; Return to CT</button>';
@@ -1688,6 +1703,70 @@ function _renderHODPipelineBody(){
     html+='</div></div>';
   });
   el.innerHTML=html||'<div class="empty-state">No classes found</div>';
+}
+
+function hodViewResult(cls,term){
+  var sid=_sid();
+  var sess=RSMS.school().session||'2025/2026';
+  var sKey=(sid?'rsms_'+sid+'_scores_':'rsms_scores_')+cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
+  var legacy='rsms_scores_'+cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
+  var raw={};
+  try{raw=JSON.parse(localStorage.getItem(sKey)||localStorage.getItem(legacy)||'{}');}catch(e){}
+  var remarks={};
+  try{remarks=JSON.parse(_lsget('ct_remarks')||'{}');}catch(e){}
+  var students=JSON.parse(_lsget('students')||'[]');
+  if(!students.length) students=RSMS.students();
+  var rows=students.filter(function(s){return sameClass(s.class,cls);});
+  var byStu={};
+  Object.keys(raw).forEach(function(k){
+    var e=raw[k];
+    if(!e||!e.stuId) return;
+    if(e.class&&!sameClass(e.class,cls)) return;
+    if(e.term&&e.term!==term) return;
+    if(e.session&&e.session!==sess) return;
+    if(!byStu[e.stuId]) byStu[e.stuId]={};
+    byStu[e.stuId][e.subject||'General']=e;
+  });
+  var title=document.getElementById('hod-result-title');
+  if(title) title.textContent=cls+' \u2014 '+term+' ('+sess+')';
+  var body=document.getElementById('hod-result-content');
+  if(!body) return;
+  if(!rows.length){ body.innerHTML='<div class="empty-state">No students found for this class.</div>'; openModal('m-hod-result'); return; }
+  var html='';
+  rows.forEach(function(s){
+    var subj=byStu[s.id]||{};
+    var rem=remarks[s.id+'_'+term+'_'+sess]||remarks[s.id]||null;
+    var cmt=(rem&&rem.comment)||'';
+    html+='<div style="background:var(--card2);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;margin-bottom:8px;">';
+    html+='<div style="font-weight:700;font-size:.82rem;margin-bottom:4px;">'+((s.surname||'')+' '+(s.firstname||'')).trim()+'</div>';
+    var keys=Object.keys(subj);
+    if(!keys.length){
+      html+='<div style="font-size:.74rem;color:var(--t4);">No scores recorded.</div>';
+    }else{
+      html+='<table style="width:100%;border-collapse:collapse;font-size:.72rem;">';
+      html+='<tr style="color:var(--t3);"><th style="text-align:left;padding:2px 4px;">Subject</th><th style="text-align:right;padding:2px 4px;">Scores</th><th style="text-align:right;padding:2px 4px;">Total</th></tr>';
+      keys.sort().forEach(function(sub){
+        var e=subj[sub]||{};
+        var parts=[],tot=null;
+        Object.keys(e).forEach(function(f){
+          if(f==='stuId'||f==='student'||f==='class'||f==='subject'||f==='term'||f==='session'||f==='savedAt'||f==='by'||f==='comment') return;
+          var v=e[f];
+          if(typeof v==='number'){
+            if(f==='totalMax') return;
+            if(f==='total'){ tot=v; return; }
+            parts.push(f+': '+v);
+          }
+        });
+        var shown=(tot!==null&&tot!==undefined)?tot:(typeof e.total==='number'?e.total:'\u2014');
+        html+='<tr><td style="padding:2px 4px;">'+sub+'</td><td style="text-align:right;padding:2px 4px;color:var(--t3);">'+(parts.join(', ')||'\u2014')+'</td><td style="text-align:right;padding:2px 4px;font-weight:700;">'+shown+'</td></tr>';
+      });
+      html+='</table>';
+    }
+    html+='<div style="font-size:.74rem;margin-top:5px;color:'+(cmt?'var(--t2)':'var(--t4)')+';">\u270d CT remark: '+(cmt?cmt:'<em>none recorded</em>')+'</div>';
+    html+='</div>';
+  });
+  body.innerHTML=html;
+  openModal('m-hod-result');
 }
 
 function hodApproveClass(cls,term){
