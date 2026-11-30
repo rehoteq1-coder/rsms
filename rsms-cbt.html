@@ -593,7 +593,7 @@ var RSMS = {
   students: function(){ return rsmsCacheGet('students','[]'); },
   staff:    function(){ return rsmsCacheGet('staff','[]'); },
   fees:     function(){ return rsmsCacheGet('fees','[]'); },
-  pw:       function(role){ return localStorage.getItem('rsms_'+role+'_pw')||({admin:'admin123',bursar:'bursar123',teacher:'teacher123',classteacher:'ct123',hod:'hod123',vp:'vp123',student:'student123',parent:'parent123'}[role]||'pass123'); },
+  pw:       function(role){ return localStorage.getItem('rsms_'+role+'_pw')||''; },
   save:     function(key,data){ localStorage.setItem('rsms_'+key,JSON.stringify(data)); },
   logout:   function(){ sessionStorage.clear(); location.href='rsms-login.html'; }
 };

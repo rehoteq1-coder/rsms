@@ -596,7 +596,7 @@ var RSMS = {
   students: function(){ var sid=_sid(); return JSON.parse((sid?localStorage.getItem('rsms_'+sid+'_students'):null)||rsmsCacheGetRaw('students')||'[]'); },
   staff:    function(){ var sid=_sid(); return JSON.parse((sid?localStorage.getItem('rsms_'+sid+'_staff'):null)||rsmsCacheGetRaw('staff')||'[]'); },
   fees:     function(){ var sid=_sid(); return JSON.parse((sid?localStorage.getItem('rsms_'+sid+'_fees'):null)||rsmsCacheGetRaw('fees')||'[]'); },
-  pw:       function(role){ return localStorage.getItem('rsms_'+role+'_pw')||({admin:'admin123',bursar:'bursar123',teacher:'teacher123',classteacher:'ct123',hod:'hod123',vp:'vp123',student:'student123',parent:'parent123'}[role]||'pass123'); },
+  pw:       function(role){ return localStorage.getItem('rsms_'+role+'_pw')||''; },
   save:     function(key,data){ var sid=_sid(); var json=JSON.stringify(data); if(sid) localStorage.setItem('rsms_'+sid+'_'+key,json); localStorage.setItem('rsms_'+key,json); },
   logout:   function(){ sessionStorage.clear(); location.href='rsms-login.html'; }
 };
