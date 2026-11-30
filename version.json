@@ -1,5 +1,5 @@
 {
-  "version": "3.3.30",
-  "built": "2026-11-30T20:11:10+01:00",
-  "note": "HOD result review: the result pipeline now has a View result action on every class card, so the HOD can open the submitted result (each student's subject scores and the class teacher's remark) before approving and forwarding to the Head Teacher or VP. Read-only viewer; no changes to the forwarding flow from v3.3.28 or the remarks fixes in v3.3.29."
+  "version": "3.3.31",
+  "built": "2026-11-30T20:32:54+01:00",
+  "note": "Print fix: the report card page now pulls the school's saved class-teacher remarks from the database before building each card, so any device prints the CT Comment row, not only the device that saved the remark. Also fixes a missing storage helper on that page that had silently disabled its publish-flag and pipeline pulls, and ignores legacy mangled remark caches. No changes to how remarks are saved (v3.3.29) or forwarded (v3.3.28)."
 }

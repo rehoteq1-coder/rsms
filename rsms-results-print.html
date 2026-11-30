@@ -223,6 +223,7 @@ function loadSignaturesFromFirebase(cb){
 function _sid(){ return (JSON.parse(localStorage.getItem('rsms_school')||'{}')||{}).schoolId||''; }
 function _key(k){ var id=_sid(); return id?'rsms_'+id+'_'+k:'rsms_'+k; }
 function _lsget(k){ return localStorage.getItem(_key(k))||localStorage.getItem('rsms_'+k)||null; }
+function _lsset(k,data){ try{ localStorage.setItem(_key(k),JSON.stringify(data)); }catch(e){} }
 
 // ── RESULT SECURITY: teachers and class teachers may only view published results ──
 function _fromTeacherPortal(){
@@ -260,17 +261,20 @@ function _rpMergeObj(cloud, local){
 (function(){
   var id=(typeof _sid==='function')?_sid():'';
   if(!id||typeof firebase==='undefined'||!firebase.database) return;
-  function rpPull(key){
+  function rpPull(key,cb){
     try{
       firebase.database().ref('schools/'+id+'/'+key).once('value').then(function(snap){
         var cloud=snap.val();
-        if(!cloud||!Object.keys(cloud).length) return;
-        var local={}; try{ local=JSON.parse(_lsget(key)||'{}'); }catch(e){ local={}; }
-        _lsset(key,_rpMergeObj(cloud,local));
-      }).catch(function(){});
-    }catch(e){}
+        if(cloud && typeof cloud==='object' && !(cloud instanceof Array) && Object.keys(cloud).length){
+          var local={}; try{ local=JSON.parse(_lsget(key)||'{}'); }catch(e){ local={}; }
+          _lsset(key,_rpMergeObj(cloud,local));
+        }
+        if(cb)cb();
+      }).catch(function(){ if(cb)cb(); });
+    }catch(e){ if(cb)cb(); }
   }
-  rpPull('published_results'); rpPull('result_pipeline');
+  window._rpPull=rpPull;
+  rpPull('published_results'); rpPull('result_pipeline'); rpPull('ct_remarks');
 })();
 
 function gateTeacherResults(cls,term){
@@ -703,11 +707,20 @@ function generateCards(){
   if(!cls){toast('Select a class first','error');return;}
   if(!currentStudents.length){toast('No students loaded','error');return;}
 
+  // v3.3.31: pull the school's saved remarks from the database before building
+  // the cards, so any device prints them, not only the one that saved them.
+  if(typeof window._rpPull==='function' && _sid() && !window._ctRemarksPulled){
+    window._ctRemarksPulled=true;
+    window._rpPull('ct_remarks', function(){ try{ generateCards(); }catch(e){} });
+  }
+
   // Load CT remarks from ALL possible keys
   var ctRemarksAll = {};
   try{
     var _r1=_lsget('ct_remarks'); var _r2=rsmsCacheGetRaw('ct_remarks');
     var _d1=JSON.parse(_r1||'{}'); var _d2=JSON.parse(_r2||'{}');
+    if(Array.isArray(_d1)) _d1={};
+    if(Array.isArray(_d2)) _d2={};
     // Merge both — scoped takes priority
     Object.assign(ctRemarksAll, _d2, _d1);
   }catch(e){ ctRemarksAll={}; }
