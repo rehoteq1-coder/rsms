@@ -48,6 +48,104 @@ var RSMS_FB = (function(){
     return cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
   }
 
+  // ── AUTOSYNC MODULE (self-contained; unit-testable) ─────────
+  // A record that lands on a portal must reach the school database without
+  // depending on the network being perfect in that moment. A write that
+  // fails (offline, rules denial, auth hiccup) is kept on this device in a
+  // durable outbox and retried automatically until the cloud accepts it.
+  var RSMSAutoSync = (typeof window!=='undefined') ? (window.RSMSAutoSync = (function(){
+    var OB_KEY = 'rsms_outbox';
+    var deps = { dbRef:null, onWriteError:null };
+    var errored = {};
+    function _store(){ try{ return (typeof localStorage!=='undefined') ? localStorage : null; }catch(e){ return null; } }
+    function _load(){ var s=_store(); if(!s) return []; try{ var v=JSON.parse(s.getItem(OB_KEY)||'[]'); return (Array.isArray(v)?v:[]); }catch(e){ return []; } }
+    function _save(list){ var s=_store(); if(!s) return; try{ s.setItem(OB_KEY, JSON.stringify(list)); }catch(e){} }
+    function _emit(name, detail){ try{ if(typeof window!=='undefined' && window.dispatchEvent && typeof CustomEvent!=='undefined') window.dispatchEvent(new CustomEvent(name, {detail:detail||{}})); }catch(e){} }
+    function pending(){ return _load().length; }
+    function _emitState(){ _emit('rsms:sync-state', {pending:pending()}); }
+    function push(path, data){
+      if(!path) return false;
+      var list=_load(), isNew=true;
+      for(var i=0;i<list.length;i++){
+        if(list[i].path===path){ list[i].data=data; list[i].at=Date.now(); isNew=false; break; }
+      }
+      if(isNew) list.push({path:path, data:data, at:Date.now(), tries:0});
+      if(list.length>200) list=list.slice(-200);
+      _save(list); _emitState();
+      return isNew;
+    }
+    function remove(path){
+      var list=_load(), keep=[];
+      for(var i=0;i<list.length;i++){ if(list[i].path!==path) keep.push(list[i]); }
+      if(keep.length!==list.length){ _save(keep); delete errored[path]; _emitState(); }
+    }
+    var _flushing=false;
+    function flush(){
+      if(_flushing) return false;
+      if(!deps.dbRef) return false;
+      var item=_load()[0];
+      if(!item) return false;
+      var ref=null;
+      try{ ref=deps.dbRef(item.path); }catch(e){ return false; }
+      if(!ref || typeof ref.set!=='function') return false;
+      _flushing=true;
+      ref.set(item.data).then(function(){
+        _flushing=false; remove(item.path); flush();
+      }).catch(function(e){
+        _flushing=false;
+        var list=_load();
+        for(var i=0;i<list.length;i++){ if(list[i].path===item.path) list[i].tries=(list[i].tries||0)+1; }
+        _save(list);
+        noteError(item.path, e);
+      });
+      return true;
+    }
+    // Surface a write failure once per path per page load: retries stay
+    // quiet (the sync chip shows the pending count) so a teacher typing is
+    // not bombarded, but the first refusal is always announced.
+    function noteError(path, e){
+      if(errored[path]){ try{ console.warn('RSMS outbox retry failed ('+path+'):', (e&&e.message)||String(e)); }catch(_e){} return; }
+      errored[path]=1;
+      if(deps.onWriteError) deps.onWriteError(path, e);
+    }
+    // LOCAL RECOVERY: push locally-held score records the cloud is missing.
+    // Cloud wins on conflicts; nothing already in the database is touched.
+    // Returns {writes:[{fbKey,data}],count} without writing anything.
+    function recoverLocalScores(schoolId, cloudEntries){
+      var s=_store(); if(!s || !schoolId) return {writes:[],count:0};
+      var cloud=(cloudEntries && typeof cloudEntries==='object' && !Array.isArray(cloudEntries)) ? cloudEntries : {};
+      var sidPat=String(schoolId).replace(/[.*+?^${}()|[\]\\-]/g,'\\$&');
+      var re=new RegExp('^rsms_(?:'+sidPat+'_)?scores_(.+)$');
+      var scoped={}, legacy={}, order=[];
+      try{
+        for(var i=0;i<s.length;i++){
+          var k=s.key(i), m=re.exec(k);
+          if(!m) continue;
+          var fbKey=m[1]; if(!fbKey) continue;
+          var local=null; try{ local=JSON.parse(s.getItem(k)||'null'); }catch(e){ local=null; }
+          if(!local || typeof local!=='object' || Array.isArray(local)) continue;
+          if(k.indexOf('rsms_'+schoolId+'_scores_')===0){ if(!scoped[fbKey]) order.push(fbKey); scoped[fbKey]=local; }
+          else { if(legacy[fbKey]===undefined && scoped[fbKey]===undefined) order.push(fbKey); legacy[fbKey]=local; }
+        }
+      }catch(e){}
+      var writes=[], count=0;
+      order.forEach(function(fbKey){
+        var local = scoped[fbKey] || legacy[fbKey];
+        var c = (cloud[fbKey] && typeof cloud[fbKey]==='object') ? cloud[fbKey] : null;
+        var merged=null, added=0;
+        for(var ek in local){
+          if(!Object.prototype.hasOwnProperty.call(local, ek)) continue;
+          if(!c || !Object.prototype.hasOwnProperty.call(c, ek)){ if(!merged) merged=Object.assign({}, c||{}); merged[ek]=local[ek]; added++; }
+        }
+        if(added){ writes.push({fbKey:fbKey, data:merged}); count+=added; }
+      });
+      return {writes:writes, count:count};
+    }
+    function init(d){ deps.dbRef=(d && d.dbRef) || null; deps.onWriteError=(d && d.onWriteError) || null; errored={}; }
+    return { init:init, push:push, remove:remove, pending:pending, flush:flush, noteError:noteError, recoverLocalScores:recoverLocalScores };
+  })()) : null;
+  // ── END AUTOSYNC MODULE ─────────────────────────────────────
+
   // ── INIT ────────────────────────────────────────────────────
   // -- REAL AUTH + PORTAL ACCESS ---------------------------------
   // These helpers intentionally retain the legacy PIN path for schools that
@@ -558,12 +656,23 @@ var RSMS_FB = (function(){
       if(_sid) _clearUnscopedSchoolCache();
       _initAuth();
 
-      // Flush queued writes
-      _queue.forEach(function(w){ _write(w.path, w.data); });
-      _queue = [];
+      // Wire the durable outbox: writes that could not reach the cloud are
+      // kept on this device and retried automatically until accepted.
+      if(RSMSAutoSync) RSMSAutoSync.init({ dbRef:function(p){ return _db.ref(p); }, onWriteError:_surfaceWriteError });
+      if(RSMSAutoSync) RSMSAutoSync.flush();
 
       // Set up real-time listeners for live sync
       if(_sid) _setupListeners();
+
+      _recoverLocalOnce();
+      // Retry pending syncs whenever the connection or network returns.
+      try{
+        _db.ref('.info/connected').on('value', function(s){ if(s.val() && RSMSAutoSync) RSMSAutoSync.flush(); }, function(){});
+      }catch(e){}
+      if(typeof window!=='undefined' && window.addEventListener){
+        window.addEventListener('online', function(){ if(RSMSAutoSync) RSMSAutoSync.flush(); });
+        setInterval(function(){ if(RSMSAutoSync) RSMSAutoSync.flush(); }, 30000);
+      }
 
     }catch(e){ console.warn('RSMS Firebase init failed:', e.message); }
   }
@@ -644,16 +753,51 @@ var RSMS_FB = (function(){
     }catch(_e){}
   }
 
+  // LOCAL RECOVERY: a device may hold score records that older builds never
+  // managed to push to the cloud (writes failed silently before v3.3.25).
+  // Once per page load, after the cloud snapshot is in, re-push any
+  // locally-held entries the database is missing. Cloud wins on conflicts:
+  // nothing already in the database is overwritten or deleted.
+  var _recoveredDone = false;
+  function _recoverLocalOnce(){
+    if(_recoveredDone || !_sid || !_db || !window.RSMSAutoSync) return;
+    if(window.RSMS_LOCAL && window.RSMS_LOCAL.mode==='lan') return;
+    _recoveredDone = true;
+    _db.ref('schools/'+_sid+'/score_entries').once('value').then(function(snap){
+      var rec = RSMSAutoSync.recoverLocalScores(_sid, snap.val() || {});
+      rec.writes.forEach(function(w){ _write('schools/'+_sid+'/score_entries/'+w.fbKey, w.data); });
+      if(rec.count){
+        try{ console.info('RSMS: pushed '+rec.count+' locally-held record(s) to the school database.'); }catch(e){}
+        try{ window.dispatchEvent(new CustomEvent('rsms:recovered', {detail:{count:rec.count}})); }catch(e){}
+      }
+    }).catch(function(){});
+  }
+  // Manual re-sync (portal Re-sync button): re-checks the database now.
+  function recoverLocalScores(done){
+    if(!_sid || !_db){ if(typeof done==='function') done(0); return; }
+    _db.ref('schools/'+_sid+'/score_entries').once('value').then(function(snap){
+      var rec = window.RSMSAutoSync ? RSMSAutoSync.recoverLocalScores(_sid, snap.val() || {}) : {writes:[],count:0};
+      rec.writes.forEach(function(w){ _write('schools/'+_sid+'/score_entries/'+w.fbKey, w.data); });
+      if(rec.count){
+        try{ window.dispatchEvent(new CustomEvent('rsms:recovered', {detail:{count:rec.count}})); }catch(e){}
+      }
+      if(typeof done==='function') done(rec.count);
+    }).catch(function(){ if(typeof done==='function') done(0); });
+  }
+
   function _write(path, data){
     // LAN mode: the offline server is the writer; Firebase writes are
     // disabled so the same logical write cannot land in both stores.
     if(typeof window!=='undefined' && window.RSMS_LOCAL && window.RSMS_LOCAL.mode==='lan') return;
-    if(!_ready||!_db){ _queue.push({path:path,data:data}); return; }
+    if(!_ready||!_db){ if(RSMSAutoSync) RSMSAutoSync.push(path, data); return; }
     try{
-      _db.ref(path).set(data).catch(function(e){
-        _surfaceWriteError(path, e);
+      _db.ref(path).set(data).then(function(){
+        if(RSMSAutoSync) RSMSAutoSync.remove(path);
+      }).catch(function(e){
+        if(RSMSAutoSync) RSMSAutoSync.push(path, data);
+        if(RSMSAutoSync) RSMSAutoSync.noteError(path, e); else _surfaceWriteError(path, e);
       });
-    }catch(e){ _surfaceWriteError(path, e); }
+    }catch(e){ if(RSMSAutoSync) RSMSAutoSync.push(path, data); _surfaceWriteError(path, e); }
   }
 
   // ── PUBLIC SAVE FUNCTIONS ───────────────────────────────────
@@ -1064,6 +1208,9 @@ var RSMS_FB = (function(){
     getStudents:      getStudents,
     getStaff:         getStaff,
     getFees:          getFees,
+    // Auto-save support
+    recoverLocalScores: recoverLocalScores,
+    syncPending:      function(){ return RSMSAutoSync ? RSMSAutoSync.pending() : 0; },
   };
 
 })();

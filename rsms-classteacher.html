@@ -617,7 +617,7 @@ function toast(msg,type){
 // stays on this device, but the teacher has to know the cloud copy failed.
 window.addEventListener('rsms:write-error', function(ev){
   var d=(ev&&ev.detail)||{};
-  toast('Saved on this device, but the cloud copy failed: '+(d.message||'unknown error')+'. Check your connection and save again.','error');
+  toast('Saved on this device, but the school database refused it: '+(d.message||'unknown error')+'. RSMS keeps retrying on its own; keep the app open, or tap Re-sync records later.','error');
 });
 
 // ── MODAL ──────────────────────────────────────────────
@@ -1231,6 +1231,9 @@ function confirmAction(msg,fn){if(window.confirm(msg))fn();}
       <div class="pg-sub">Enter scores for your class subjects</div>
     </div>
     <button class="btn btn-gold btn-sm" onclick="saveTeacherScores()">&#9989; Save Scores</button>
+    <button class="btn btn-sm" onclick="resyncLocalRecords()" style="background:transparent;border:1px solid var(--gold,#d4a843);color:var(--t1,#f0f6ff);">&#8635; Re-sync records</button>
+    <span id="autosave-indicator" style="display:none;font-size:.72rem;color:var(--t2,#9fb0d0);margin-left:8px;"></span>
+    <span id="sync-chip" style="display:none;font-size:.72rem;color:var(--gold,#d4a843);margin-left:6px;"></span>
   </div>
   <div class="card" style="margin-bottom:12px;">
     <div class="f2">
@@ -2493,7 +2496,7 @@ function loadRatingsTable(){
 function saveTeacherRatings(){
   if(!eyRatingsActive){toast('Load students first','error');return;}
   var cls=(document.getElementById('sc-class')||{}).value||'';
-  if(cls!==eyRatingsActive.cls){toast('Selection changed. Load students again.','error');return;}
+  if(cls!==eyRatingsActive.cls){ if(!silent)toast('Selection changed. Load students again.','error');return false; }
   var updates={},store=eyRatingsRead();
   document.querySelectorAll('#sc-tbody select[data-sid]').forEach(function(sel){
     var sid=sel.getAttribute('data-sid'),area=sel.getAttribute('data-area'),v=(sel.value||'').toLowerCase();
@@ -2567,7 +2570,7 @@ function loadScoreTable(){
         inp.value=ex[field]==null?'':ex[field];inp.min='0';inp.max=String(row.scheme[field]);inp.step='1';
         inp.placeholder='0–'+row.scheme[field];inp.title=RSMSAssessment.describe(row.scheme);inp.setAttribute('aria-label',inp.title+' '+field);
         inp.setAttribute('data-sid',s.id);inp.setAttribute('inputmode','numeric');inp.setAttribute('autocomplete','off');
-        inp.oninput=function(){calcRowTotal(this.getAttribute('data-sid'));};inp.onfocus=function(){this.select();};
+        inp.oninput=function(){calcRowTotal(this.getAttribute('data-sid'));scheduleAutoSave();};inp.onfocus=function(){this.select();};
       }
       td.appendChild(inp);tr.appendChild(td);
     });
@@ -2584,13 +2587,48 @@ function calcRowTotal(stuId){
   var view=RSMSAssessment.viewRecord(ctScoreValues(stuId));
   out.textContent=view.error?'Invalid':(view.total===null?'--':view.total+(view.complete?'':'*'));
 }
-function saveTeacherScores(){
+var _autoSaveTimer=null;
+function scheduleAutoSave(){
+  if(eyRatingsActive)return;
+  if(!ctScoreActive)return;
+  var el=document.getElementById('autosave-indicator');
+  if(el){el.textContent='Auto-saving…';el.style.display='inline';}
+  if(_autoSaveTimer)clearTimeout(_autoSaveTimer);
+  _autoSaveTimer=setTimeout(function(){_autoSaveTimer=null;autoSaveTeacherScores();},1500);
+}
+function autoSaveTeacherScores(){
+  if(!ctScoreActive)return;
+  var ok=saveTeacherScores({silent:true});
+  var el=document.getElementById('autosave-indicator');
+  if(el){
+    if(ok===false){el.textContent='Not saved yet — check the scores';}
+    else{el.textContent='Auto-saved '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});setTimeout(function(){if(el.textContent.indexOf('Auto-saved')===0)el.style.display='none';},4000);}
+  }
+}
+function resyncLocalRecords(){
+  if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
+  toast('Checking this device for records not yet in the school database…','info');
+  RSMS_FB.recoverLocalScores(function(count){
+    toast(count?('Pushed '+count+' saved record(s) from this device to the school database.'):'Everything saved on this device is already in the school database.',count?'success':'info');
+  });
+}
+window.addEventListener('rsms:sync-state',function(ev){
+  var n=(ev&&ev.detail&&ev.detail.pending)||0;
+  var chip=document.getElementById('sync-chip');
+  if(chip){chip.textContent=n?('⏳ '+n+' record(s) waiting to sync — retrying automatically'):'';chip.style.display=n?'inline':'none';}
+});
+window.addEventListener('rsms:recovered',function(ev){
+  var n=(ev&&ev.detail&&ev.detail.count)||0;
+  if(n)toast('Recovered '+n+' record(s) saved on this device into the school database.','success');
+});
+function saveTeacherScores(opts){
+  var silent=opts&&opts.silent;
   if(eyRatingsActive){ saveTeacherRatings(); return; }
-  if(!ctScoreActive){toast('Load students first','error');return;}
+  if(!ctScoreActive){ if(!silent)toast('Load students first','error'); return true; }
   var c=ctScoreActive;
-  if(c.cls!==(document.getElementById('sc-class')||{}).value||c.subj!==(document.getElementById('sc-subject')||{}).value||c.term!==(document.getElementById('sc-term')||{}).value||c.sess!==(document.getElementById('sc-session')||{}).value){toast('Selection changed. Load students again.','error');return;}
+  if(c.cls!==(document.getElementById('sc-class')||{}).value||c.subj!==(document.getElementById('sc-subject')||{}).value||c.term!==(document.getElementById('sc-term')||{}).value||c.sess!==(document.getElementById('sc-session')||{}).value){ if(!silent)toast('Selection changed. Load students again.','error');return false; }
   var published=_get('published_results','{}');
-  if(published[c.cls]&&published[c.cls][c.term]){toast('Published results are locked.','error');return;}
+  if(published[c.cls]&&published[c.cls][c.term]){ if(!silent)toast('Published results are locked.','error');return false; }
   var scoreKey=_scoreKey(c.cls,c.term,c.sess),legacy='rsms_scores_'+c.cls.replace(/\s+/g,'_')+'_'+c.term.replace(/\s+/g,'_')+'_'+c.sess.replace('/','_');
   var saved=JSON.parse(localStorage.getItem(scoreKey)||localStorage.getItem(legacy)||'{}'),updates={},count=0;
   var me=RSMS.user?RSMS.user():{},ids=Object.keys(ctScoreRows);
@@ -2599,22 +2637,23 @@ function saveTeacherScores(){
     if(!RSMSAssessment.hasScores(values,row.scheme))continue;
     if(row.record&&RSMSAssessment.fields(row.scheme).every(function(f){return String(values[f]==null?'':values[f])===String(row.record[f]==null?'':row.record[f]);}))continue;
     var errors=RSMSAssessment.validateScores(values,row.scheme,false); /* exam may come later */
-    if(errors.length){toast((row.student.surname||id)+': '+errors.join(' '),'error');return;}
+    if(errors.length){ if(!silent)toast((row.student.surname||id)+': '+errors.join(' '),'error');return false; }
     var record;
     try{record=row.record?RSMSAssessment.updateRecord(row.record,values):RSMSAssessment.createRecord({stuId:id,student:((row.student.surname||'')+' '+(row.student.firstname||'')).trim(),class:c.cls,subject:c.subj,term:c.term,session:c.sess},values,row.scheme);}
-    catch(e){toast(e.message,'error');return;}
+    catch(e){ if(!silent)toast(e.message,'error');return false; }
     record.enteredBy=me.name||'Class Teacher';record.enteredById=me.id||'';record.enteredByRole='teacher';record.savedAt=new Date().toISOString();
     updates[row.key]=record;count++;
   }
-  if(!count){toast('No complete score rows to save','info');return;}
+  if(!count){ if(!silent)toast('No complete score rows to save','info'); return true; }
   Object.keys(updates).forEach(function(k){saved[k]=updates[k];});
   var ok=true;
   if(typeof RSMS_FB!=='undefined'&&typeof RSMS_FB.saveScores==='function')ok=RSMS_FB.saveScores(c.cls,c.term,c.sess,saved)!==false;
   else{var json=JSON.stringify(saved);localStorage.setItem(scoreKey,json);localStorage.setItem(legacy,json);}
-  if(!ok){toast('Scores are locked or could not be saved','error');return;}
+  if(!ok){ if(!silent)toast('Scores are locked or could not be saved','error');return false; }
   Object.keys(updates).forEach(function(k){var row=ctScoreRows[updates[k].stuId];if(row)row.record=updates[k];});
-  toast('Saved scores for '+count+' students in '+c.subj,'success');
+  if(!silent)toast('Saved scores for '+count+' students in '+c.subj,'success');
   updateScoreSubjectProgress();
+  return true;
 }
 
 

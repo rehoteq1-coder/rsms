@@ -1,5 +1,5 @@
 {
-  "version": "3.3.26",
-  "built": "2026-11-30T15:30:00+01:00",
-  "note": "Security hardening: the hardcoded default portal passwords (admin123, teacher123, bursar123, ...) are gone from every production page. The embedded rsms-core pw() helper now returns the locally configured password or nothing, the admin Passwords page no longer ships or restores universal defaults (unset roles show 'Not set', the Defaults button became Clear All), and the duplicate rsms-config.js script tag in rsms-admin.html is removed. rsms-demo-setup.html keeps its demo credentials by design. Six failing tests pre-date this change and are unchanged by it (same failures on 06da473)."
+  "version": "3.3.27",
+  "built": "2026-11-30T16:15:00+01:00",
+  "note": "Auto-save to the school database: every score a teacher enters auto-saves to the cloud within moments of typing (no Save tap needed), a durable outbox retries any write the cloud refused until it lands (offline, rules denial, auth hiccup), and portals auto-push records sitting only in phone storage back into the database on load, with a Re-sync records button in the teacher and class-teacher portals. Covers rsms-firebase.js plus the teacher and class-teacher scoring pages; outbox and recovery are unit-tested (tests/autosync.test.js, tests/autosave.test.js)."
 }
