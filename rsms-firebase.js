@@ -632,6 +632,18 @@ var RSMS_FB = (function(){
   }
 
   // ── WRITE ───────────────────────────────────────────────────
+  // A cloud write that fails (rules, connection, auth) must never stay
+  // silent: portals treat a save as done the moment it is accepted locally,
+  // so surface the failure as a page event every portal can toast about.
+  function _surfaceWriteError(path, e){
+    var msg = (e && e.message) || String(e || 'Unknown error');
+    try{ console.error('RSMS write failed ('+path+'):', msg); }catch(_e){}
+    try{
+      if(typeof window!=='undefined' && window.dispatchEvent && typeof CustomEvent!=='undefined')
+        window.dispatchEvent(new CustomEvent('rsms:write-error', {detail:{path:path, message:msg}}));
+    }catch(_e){}
+  }
+
   function _write(path, data){
     // LAN mode: the offline server is the writer; Firebase writes are
     // disabled so the same logical write cannot land in both stores.
@@ -639,9 +651,9 @@ var RSMS_FB = (function(){
     if(!_ready||!_db){ _queue.push({path:path,data:data}); return; }
     try{
       _db.ref(path).set(data).catch(function(e){
-        console.warn('RSMS write failed ('+path+'):', e.message);
+        _surfaceWriteError(path, e);
       });
-    }catch(e){}
+    }catch(e){ _surfaceWriteError(path, e); }
   }
 
   // ── PUBLIC SAVE FUNCTIONS ───────────────────────────────────

@@ -613,6 +613,13 @@ function toast(msg,type){
   t._t=setTimeout(function(){t.classList.remove('show');},3200);
 }
 
+// Cloud-write failures must never look like a successful save: the draft
+// stays on this device, but the teacher has to know the cloud copy failed.
+window.addEventListener('rsms:write-error', function(ev){
+  var d=(ev&&ev.detail)||{};
+  toast('Saved on this device, but the cloud copy failed: '+(d.message||'unknown error')+'. Check your connection and save again.','error');
+});
+
 // ── MODAL ──────────────────────────────────────────────
 function openModal(id){
   var el=document.getElementById(id);

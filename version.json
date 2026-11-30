@@ -1,5 +1,5 @@
 {
-  "version": "3.3.24",
-  "built": "2026-11-27T14:30:00+01:00",
-  "note": "One sign-in for the Control Centre: the superadmin password unlocks the dashboard and the embedded superadmin console together (sessionStorage hand-off to the console iframe); the classic Control Centre password stays dashboard-only. Superadmin and Control Centre sign-ins now verify through the new verifySuperadminPassword callable, because the strict rules no longer serve config/superadmin_hash to browsers (a readable hash is an offline brute-force target)."
+  "version": "3.3.25",
+  "built": "2026-11-30T14:45:00+01:00",
+  "note": "Failed cloud writes are no longer silent: every refused or dropped Firebase write fires an rsms:write-error page event, and the teacher and class-teacher portals toast it ('Saved on this device, but the cloud copy failed...') instead of leaving a green 'Scores saved' over a write that never landed. Companion data cleanup for Felohrem (REH-SEAPTAJL): duplicate reg numbers renumbered to REG/2026/5xx-6xx (0 duplicates remain), GODSWILL IRA-EMI OYEME moved out of the spaced 'JSS 2' label into JSS2, and the stray id-keyed student node removed."
 }
