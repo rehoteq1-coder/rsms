@@ -625,7 +625,6 @@ select.fi option{background:var(--card);color:var(--t1);}
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
 <script src="rsms-config.js"></script>
-<script src="rsms-config.js"></script>
 <script src="rsms-assessment.js"></script>
 <script src="rsms-firebase.js"></script>
 <script src="rsms-subjects.js"></script>
@@ -987,7 +986,7 @@ window.RSMS_DB = {
     <div class="f2" id="pw-fields"></div>
     <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
       <button class="btn btn-navy" onclick="savePasswords()" style="flex:2;">&#128274; Save All</button>
-      <button class="btn btn-ghost" onclick="resetPasswords()">&#8635; Defaults</button>
+      <button class="btn btn-ghost" onclick="resetPasswords()">&#8635; Clear All</button>
       <button class="btn btn-teal btn-sm" onclick="shareAllPasswordsWA()">&#128241; Share</button>
     </div>
   </div>
@@ -1641,7 +1640,7 @@ var RSMS = {
   students: function(){ return rsmsCacheGet('students','[]'); },
   staff:    function(){ return rsmsCacheGet('staff','[]'); },
   fees:     function(){ return rsmsCacheGet('fees','[]'); },
-  pw:       function(role){ return localStorage.getItem('rsms_'+role+'_pw')||({admin:'admin123',bursar:'bursar123',teacher:'teacher123',classteacher:'ct123',hod:'hod123',vp:'vp123',student:'student123',parent:'parent123'}[role]||'pass123'); },
+  pw:       function(role){ return localStorage.getItem('rsms_'+role+'_pw')||''; },
   save:     function(key,data){ localStorage.setItem('rsms_'+key,JSON.stringify(data)); },
   logout:   function(){ sessionStorage.clear(); location.href='rsms-login.html'; }
 };
@@ -3196,14 +3195,14 @@ function saveClockConfig(){
 
 // ── PASSWORDS ──────────────────────────────────────────
 var PW_ROLES=[
-  {id:'admin',label:'Admin',ico:'&#127979;',def:'admin123',portal:'rsms-admin.html'},
-  {id:'bursar',label:'Bursar',ico:'&#128176;',def:'bursar123',portal:'rsms-bursar.html'},
-  {id:'teacher',label:'Teacher',ico:'&#128104;&#8205;&#127979;',def:'teacher123',portal:'rsms-teacher.html'},
-  {id:'classteacher',label:'Class Teacher',ico:'&#128203;',def:'ct123',portal:'rsms-classteacher.html'},
-  {id:'hod',label:'HOD',ico:'&#128218;',def:'hod123',portal:'rsms-hod.html'},
-  {id:'vp',label:'VP Academic',ico:'&#127979;',def:'vp123',portal:'rsms-vp.html'},
-  {id:'student',label:'Student',ico:'&#127979;',def:'student123',portal:'rsms-student.html'},
-  {id:'parent',label:'Parent',ico:'&#128106;',def:'parent123',portal:'rsms-parent.html'}
+  {id:'admin',label:'Admin',ico:'&#127979;',def:'',portal:'rsms-admin.html'},
+  {id:'bursar',label:'Bursar',ico:'&#128176;',def:'',portal:'rsms-bursar.html'},
+  {id:'teacher',label:'Teacher',ico:'&#128104;&#8205;&#127979;',def:'',portal:'rsms-teacher.html'},
+  {id:'classteacher',label:'Class Teacher',ico:'&#128203;',def:'',portal:'rsms-classteacher.html'},
+  {id:'hod',label:'HOD',ico:'&#128218;',def:'',portal:'rsms-hod.html'},
+  {id:'vp',label:'VP Academic',ico:'&#127979;',def:'',portal:'rsms-vp.html'},
+  {id:'student',label:'Student',ico:'&#127979;',def:'',portal:'rsms-student.html'},
+  {id:'parent',label:'Parent',ico:'&#128106;',def:'',portal:'rsms-parent.html'}
 ];
 
 function togglePwVis(id){
@@ -3261,9 +3260,9 @@ function savePasswords(){
 }
 
 function resetPasswords(){
-  confirmAction('Reset ALL passwords to defaults?',function(){
-    PW_ROLES.forEach(function(r){localStorage.setItem('rsms_'+r.id+'_pw',r.def);});
-    renderPasswords();toast('Reset to defaults','info');
+  confirmAction('Clear ALL portal passwords?',function(){
+    PW_ROLES.forEach(function(r){localStorage.removeItem('rsms_'+r.id+'_pw');});
+    renderPasswords();toast('Portal passwords cleared','info');
   });
 }
 
