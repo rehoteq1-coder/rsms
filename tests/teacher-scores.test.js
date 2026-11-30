@@ -12,7 +12,8 @@ function setup() {
   const ctx = { document:{getElementById:id=>elements[id]}, window:{addEventListener(){}}, localStorage,
     RSMSAssessment:A, RSMS:{user:()=>({name:'Teacher'})}, toast:()=>{}, _scoreKey:(c,t,s)=>`scoped_${c}_${t}_${s}`,
     updateScoreSubjectProgress:()=>{},
-    _get:()=>({}), JSON, Object, Number, Date };
+    _get:()=>({}), JSON, Object, Number, Date,
+    setTimeout:(fn)=>({fn}), clearTimeout:()=>{} };
   vm.createContext(ctx);
   const start=html.indexOf('var scoreDrafts = {}');
   const end=html.indexOf('\n</script>', start);
