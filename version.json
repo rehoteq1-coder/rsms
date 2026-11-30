@@ -1,5 +1,5 @@
 {
-  "version": "3.3.27",
-  "built": "2026-11-30T16:15:00+01:00",
-  "note": "Auto-save to the school database: every score a teacher enters auto-saves to the cloud within moments of typing (no Save tap needed), a durable outbox retries any write the cloud refused until it lands (offline, rules denial, auth hiccup), and portals auto-push records sitting only in phone storage back into the database on load, with a Re-sync records button in the teacher and class-teacher portals. Covers rsms-firebase.js plus the teacher and class-teacher scoring pages; outbox and recovery are unit-tested (tests/autosync.test.js, tests/autosave.test.js)."
+  "version": "3.3.28",
+  "built": "2026-11-30T19:20:00+01:00",
+  "note": "Result forwarding now travels through the school database: the class teacher's submission (with their comment and signature) reaches the HOD, VP, Principal and Head Teacher on any device, and the published-results flag syncs too. Flow per class type: basic classes (Creche, Baby Class, Nursery, KG, Primary) go class teacher to HOD to Head Teacher publishing; secondary classes (JSS/SSS) go class teacher to HOD to VP to Principal publishing. The Head Teacher and Principal no longer self-approve results ahead of the HOD/VP. Staff login email suggestions improved (full name words instead of initials, so no more a@ or m.t.b@ style addresses); existing logins untouched."
 }

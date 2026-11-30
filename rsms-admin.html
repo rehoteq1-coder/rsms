@@ -2907,15 +2907,16 @@ function genStaffLoginPw(){
 function suggestStaffLoginEmail(name){
   var s=getSchool()||{};
   var slug=String(s.name||'school').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,14)||'school';
-  var parts=String(name||'').trim().split(/\s+/);
-  var first=parts[0]||'',last=parts.length>1?parts[parts.length-1]:'';
-  /* A single-word name must not leave a trailing dot in the local part:
-     "a.@school.rsms" is rejected by the account service as a badly
-     formatted email, which staff saw as "wrongfully generated mail". */
-  var local=(last?(first.charAt(0)+'.'+last):first).toLowerCase().replace(/[^a-z0-9.]/g,'');
-  local=local.replace(/\.{2,}/g,'.').replace(/^[.]+/,'').replace(/[.]+$/,'')||'staff';
-  /* Two staff sharing a first initial + surname would receive the same
-     suggestion, and the second one would collide on save; number repeats. */
+  var parts=String(name||'').trim().split(/\s+/).filter(Boolean);
+  /* Titles and bare initials made unreadable logins like "m.t.b@" or bare "a@".
+     Build the address from real name words instead (blessing.agbede@, faith@).
+     Existing logins are never touched; only new suggestions improve. */
+  var HON=/^(mr|mrs|miss|ms|dr|chief|pastor|alhaji|alh|malam|sir|madam|mister|hon|prof)\.?$/i;
+  var words=parts.filter(function(p){ p=p.replace(/\.+$/,''); return !HON.test(p)&&/[a-z]{2}/i.test(p); });
+  if(!words.length) words=parts.slice();
+  var local=words.join('.').toLowerCase().replace(/[^a-z0-9.]/g,'').replace(/\.{2,}/g,'.').replace(/^[.]+/,'').replace(/[.]+$/,'').slice(0,24);
+  local=local||'staff';
+  /* Two staff sharing the same words still collide on save; number repeats. */
   try{
     var used=(getStaff()||[]).map(function(x){return String(x.loginEmail||x.email||'').toLowerCase();});
     var base=local,n=2;

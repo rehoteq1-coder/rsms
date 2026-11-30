@@ -1144,7 +1144,88 @@ function getPipelineStage(cls,term){
   var p=getPipeline();
   return (p[cls]&&p[cls][term])||0;
 }
+/* == PIPELINE CLOUD SYNC (v3.3.28) ==
+   The result pipeline and the published flag live in the school database, so a
+   submission or approval made on one device appears on every other device.
+   localStorage stays the offline mirror: cloud values win on merge, stage
+   numbers keep the furthest step, and an empty cloud is seeded from local
+   storage. Routing: basic classes (Creche, Baby Class, Nursery, KG, Primary)
+   publish through the Head Teacher; secondary classes (JSS/SSS) publish
+   through the Principal after VP approval. The class teacher's comment and
+   signature are carried and shown at every stage. */
+function _rpIsBasic(cls){ return /^(creche|cr\u00e8che|baby|nursery|kg|kindergar|primary|basic|pre)/i.test(String(cls||'').trim()); }
+function _rpMergeObj(cloud, local){
+  var out={},k;
+  for(k in (local||{})) out[k]=local[k];
+  for(k in (cloud||{})){
+    var cv=cloud[k],lv=out[k];
+    if(cv&&typeof cv==='object'&&!(cv instanceof Array)&&lv&&typeof lv==='object'&&!(lv instanceof Array)){
+      var m={},ik;
+      for(ik in lv) m[ik]=lv[ik];
+      for(ik in cv){
+        var c2=cv[ik],l2=m[ik];
+        if(typeof c2==='number'&&typeof l2==='number') m[ik]=Math.max(c2,l2);
+        else if(c2!==undefined&&c2!==null&&c2!=='') m[ik]=c2;
+      }
+      out[k]=m;
+    }
+    else if(typeof cv==='number'&&typeof lv==='number') out[k]=Math.max(cv,lv);
+    else out[k]=cv;
+  }
+  return out;
+}
+function RP_load(cb){
+  var id=_sid(),local=getPipeline();
+  if(!id||typeof firebase==='undefined'||!firebase.database){ cb(local); return; }
+  try{
+    firebase.database().ref('schools/'+id+'/result_pipeline').once('value').then(function(snap){
+      var cloud=snap.val();
+      if(!cloud||!Object.keys(cloud).length){
+        if(Object.keys(local).length){ try{ firebase.database().ref('schools/'+id+'/result_pipeline').set(local); }catch(e){} }
+        cb(local); return;
+      }
+      var merged=_rpMergeObj(cloud,local);
+      savePipeline(merged);
+      cb(merged);
+    }).catch(function(){ cb(local); });
+  }catch(e){ cb(local); }
+}
+function RP_loadPub(cb){
+  var id=_sid(),local={};
+  try{ local=JSON.parse(_lsget('published_results')||'{}'); }catch(e){ local={}; }
+  if(!id||typeof firebase==='undefined'||!firebase.database){ cb(local); return; }
+  try{
+    firebase.database().ref('schools/'+id+'/published_results').once('value').then(function(snap){
+      var cloud=snap.val()||{};
+      var merged=_rpMergeObj(cloud,local);
+      _lsset('published_results',merged);
+      cb(merged);
+    }).catch(function(){ cb(local); });
+  }catch(e){ cb(local); }
+}
+/* The class teacher's comment and signature ride along through every stage. */
+var RP_SIGS=null;
+function RP_loadSigs(cb){
+  if(RP_SIGS){ cb(RP_SIGS); return; }
+  var id=_sid();
+  if(!id||typeof firebase==='undefined'||!firebase.database){ cb({}); return; }
+  try{
+    firebase.database().ref('schools/'+id+'/signatures').once('value').then(function(snap){
+      RP_SIGS=snap.val()||{}; cb(RP_SIGS);
+    }).catch(function(){ cb({}); });
+  }catch(e){ cb({}); }
+}
+function RP_ctSigHtml(sigs, cls, term){
+  var rd=null,rk;
+  for(rk in (sigs||{})){ if(/class|\bct\b/i.test(rk)){ rd=sigs[rk]; break; } }
+  if(!rd) return '';
+  var ck=String(cls||'').replace(/\s+/g,'_')+'_'+String(term||'').replace(/\s+/g,'_');
+  var d=rd[ck]||rd['global'];
+  if(d&&(d.img||d.dataUrl)) return '<div style="margin-top:6px;display:flex;align-items:center;gap:8px;"><img src="'+(d.img||d.dataUrl)+'" alt="Class teacher signature" style="height:40px;background:#fff;border:1px solid var(--line2);border-radius:4px;padding:2px;"/><span style="font-size:.68rem;color:var(--t4);">CT signature'+(d.name?' \u00b7 '+d.name:'')+'</span></div>';
+  return '';
+}
 function initPortal(){
+  setTimeout(function(){ if(typeof RP_load==='function') RP_load(function(){}); if(typeof RP_loadPub==='function') RP_loadPub(function(){}); },400);
   ME = RSMS.user()||{};
   renderDash();
   updateVPBadge();
@@ -1382,14 +1463,18 @@ function submitForwardToPrincipal(){
 <script>
 
 // ── VP RESULTS PIPELINE ─────────────────────────────────
+var VP_PIPE={};var VP_SIGS={};
 function renderVPPipeline(){
+  RP_load(function(p){ VP_PIPE=p; RP_loadSigs(function(s){ VP_SIGS=s; _renderVPPipelineBody(); }); });
+}
+function _renderVPPipelineBody(){
   var term=document.getElementById('vp-res-term').value||'First Term';
   var el=document.getElementById('vp-pipeline-content'); if(!el) return;
   var students=RSMS.students();
   var classes={};
   students.forEach(function(s){ if(s.class) classes[s.class]=1; });
   var classKeys=Object.keys(classes).sort();
-  var pipeline=getPipeline();
+  var pipeline=VP_PIPE;
   var stageLabels=['Not Started','CT Submitted','HOD Reviewed','VP Approved','Principal ✅','Published'];
   var stageColors=['#6b7280','#3b82f6','#d4a843','#f97316','#22c55e','#22c55e'];
   var html='';
@@ -1404,19 +1489,25 @@ function renderVPPipeline(){
     var scores=JSON.parse(localStorage.getItem(sKey)||localStorage.getItem('rsms_scores_'+cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_'))||'{}');
     var scoreCount=Object.keys(scores).length;
     var classStudents=students.filter(function(s){return sameClass(s.class,cls);}).length;
+    var lbls=_rpIsBasic(cls)?['Not Started','CT Submitted','HOD OK \u2192 Head Teacher','HOD OK','HOD OK','Published \ud83d\udce2']:stageLabels;
     html+='<div style="background:var(--card2);border-radius:10px;padding:12px;margin-bottom:10px;border:1px solid var(--line2);">';
     html+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">';
     html+='<div style="font-weight:700;font-size:.9rem;">'+cls+'</div>';
-    html+='<span class="badge" style="background:'+stageColors[Math.min(stage,5)]+'22;color:'+stageColors[Math.min(stage,5)]+';">'+stageLabels[Math.min(stage,5)]+'</span>';
+    html+='<span class="badge" style="background:'+stageColors[Math.min(stage,5)]+'22;color:'+stageColors[Math.min(stage,5)]+';">'+lbls[Math.min(stage,5)]+'</span>';
     html+='</div>';
     html+='<div style="font-size:.75rem;color:var(--t3);margin-bottom:8px;">'+
       '&#128100; '+classStudents+' students &nbsp;|&nbsp; &#128221; '+scoreCount+' score entries'+
       (hodAt?' &nbsp;|&nbsp; HOD approved: '+new Date(hodAt).toLocaleDateString():'')+
     '</div>';
     if(hodNote) html+='<div style="font-size:.78rem;color:var(--t2);background:var(--card3);border-radius:6px;padding:6px 10px;margin-bottom:8px;">&#128172; HOD Note: '+hodNote+'</div>';
+    var ctNote=(pipeline[cls]&&pipeline[cls][term+'_ct_note'])||'';
+    if(ctNote) html+='<div style="font-size:.78rem;color:var(--t2);background:var(--card3);border-radius:6px;padding:6px 10px;margin-bottom:8px;">&#128172; CT Note: '+ctNote+'</div>';
+    html+=RP_ctSigHtml(VP_SIGS,cls,term);
     html+='<div style="margin-bottom:8px;"><input id="vp-note-'+cls.replace(/\s/g,'_')+'" class="fi" style="height:36px;font-size:.8rem;" placeholder="VP note (optional)..." value="'+(vpNote||'')+'"/></div>';
     html+='<div style="display:flex;gap:8px;">';
-    if(stage>=2&&stage<3){
+    if(_rpIsBasic(cls)){
+      html+='<span style="font-size:.78rem;color:var(--t4);">Basic class \u2014 after the HOD approves, the Head Teacher publishes this result. No VP step needed.</span>';
+    } else if(stage>=2&&stage<3){
       html+='<button onclick="vpApproveClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--gold);color:#000;border:none;border-radius:6px;cursor:pointer;">&#9989; Approve & Forward to Principal</button>&nbsp;';
       html+='<button onclick="vpReturnClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--redl);color:var(--red);border:1px solid var(--red);border-radius:6px;cursor:pointer;">&#8617; Return to HOD</button>';
     } else if(stage<2){
@@ -1430,7 +1521,7 @@ function renderVPPipeline(){
 }
 
 function vpApproveClass(cls,term){
-  var p=getPipeline();
+  RP_load(function(p){
   if(!p[cls]) p[cls]={};
   var noteEl=document.getElementById('vp-note-'+cls.replace(/\s/g,'_'));
   var note=noteEl?noteEl.value:'';
@@ -1441,10 +1532,11 @@ function vpApproveClass(cls,term){
   savePipeline(p);
   toast(cls+' approved & forwarded to Principal ✅','success');
   renderVPPipeline();
+  });
 }
 
 function vpReturnClass(cls,term){
-  var p=getPipeline();
+  RP_load(function(p){
   if(!p[cls]) p[cls]={};
   p[cls][term]=1;
   p[cls][term+'_returned_by']='VP';
@@ -1452,6 +1544,7 @@ function vpReturnClass(cls,term){
   savePipeline(p);
   toast(cls+' returned to HOD','info');
   renderVPPipeline();
+  });
 }
 
 </script>
