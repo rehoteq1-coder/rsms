@@ -1,5 +1,5 @@
 {
-  "version": "3.3.32",
-  "built": "2026-11-30T21:56:55+01:00",
-  "note": "Two fixes. (1) Remarks: the class teacher's remark reader accepted a legacy mangled array cache, and JSON.stringify of an array drops every named key, so each save on top of it erased the remarks (saved, then gone) and pushed the mangled shape back to the cloud. The reader now recovers the proper map or starts clean, the save path never stringifies an array, and the sync listener, warm cache and cloud write normalise a keyed-map array to an empty map so the next save repairs the database. (2) Report card: removed the \"Saved marking schemes\" block from the printed card and increased the card's font sizes."
+  "version": "3.3.33",
+  "built": "2026-11-30T23:31:00+01:00",
+  "note": "Sync-integrity release. (1) Login: if the cloud PIN check succeeds but the Firebase sign-in fails, RSMS no longer silently enters the portal on a local check (that produced signed-out sessions whose saves all failed invisibly); it now shows a clear error and retries. Local-fallback paths still work during an outage but mark the session and the portal shows a sync warning. (2) Class-teacher/teacher identity step: on a clean device the staff list is not readable before sign-in, which dead-ended logins; the list now explains this and the role PIN can continue without selecting a name. (3) Every portal shows a small banner while writes are waiting to reach the school database, so a device-only save is never mistaken for a saved one. (4) Recovery now also pushes locally-held class-teacher remarks to the school database, matching the existing score-entry recovery."
 }

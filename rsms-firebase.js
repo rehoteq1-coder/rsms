@@ -678,6 +678,9 @@ var RSMS_FB = (function(){
       if(typeof window!=='undefined' && window.addEventListener){
         window.addEventListener('online', function(){ if(RSMSAutoSync) RSMSAutoSync.flush(); });
         setInterval(function(){ if(RSMSAutoSync) RSMSAutoSync.flush(); }, 30000);
+        if(typeof document!=='undefined' && document.readyState==='loading'){
+          document.addEventListener('DOMContentLoaded', _wireSyncBanner);
+        } else { _wireSyncBanner(); }
       }
 
     }catch(e){ console.warn('RSMS Firebase init failed:', e.message); }
@@ -778,6 +781,32 @@ var RSMS_FB = (function(){
         try{ window.dispatchEvent(new CustomEvent('rsms:recovered', {detail:{count:rec.count}})); }catch(e){}
       }
     }).catch(function(){});
+    _recoverRemarksOnce();
+  }
+  // Same recovery for class-teacher remarks: older builds kept them only on
+  // the device. Cloud wins: only keys the database is missing are pushed.
+  function _recoverRemarksOnce(){
+    var local=null;
+    try{
+      local=JSON.parse(localStorage.getItem('rsms_'+_sid+'_ct_remarks')||localStorage.getItem('rsms_ct_remarks')||'null');
+    }catch(e){ local=null; }
+    if(!local || typeof local!=='object' || Array.isArray(local)) return;
+    _db.ref('schools/'+_sid+'/ct_remarks').once('value').then(function(snap){
+      var cloud=snap.val();
+      if(!cloud || typeof cloud!=='object' || Array.isArray(cloud)) cloud={};
+      var merged=null, added=0;
+      for(var k in local){
+        if(!Object.prototype.hasOwnProperty.call(local,k)) continue;
+        if(!Object.prototype.hasOwnProperty.call(cloud,k)){
+          if(!merged) merged=Object.assign({},cloud);
+          merged[k]=local[k]; added++;
+        }
+      }
+      if(added){
+        _write('schools/'+_sid+'/ct_remarks', merged);
+        try{ console.info('RSMS: pushed '+added+' locally-held remark(s) to the school database.'); }catch(e){}
+      }
+    }).catch(function(){});
   }
   // Manual re-sync (portal Re-sync button): re-checks the database now.
   function recoverLocalScores(done){
@@ -790,6 +819,51 @@ var RSMS_FB = (function(){
       }
       if(typeof done==='function') done(rec.count);
     }).catch(function(){ if(typeof done==='function') done(0); });
+  }
+
+  // ── SYNC BANNER ─────────────────────────────────────────
+  // A save that only landed on this device must never look complete: every
+  // portal shows this small banner while the outbox holds unsynced writes
+  // (or while the session never became a signed-in one).
+  function _ensureSyncBanner(){
+    if(typeof document==='undefined') return;
+    var b=document.getElementById('rsms-sync-banner');
+    if(b) return;
+    if(!document.body){
+      if(document.addEventListener) document.addEventListener('DOMContentLoaded', _ensureSyncBanner);
+      return;
+    }
+    b=document.createElement('div');
+    b.id='rsms-sync-banner';
+    b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:99999;'+
+      'background:#241f33;color:#ffd76a;border:1px solid #6b5a1e;border-radius:22px;'+
+      'padding:7px 16px;font:12px/1.4 system-ui,-apple-system,sans-serif;'+
+      'box-shadow:0 3px 10px rgba(0,0,0,.4);display:none;pointer-events:none;max-width:92vw;text-align:center;';
+    document.body.appendChild(b);
+  }
+  function _syncBannerUpdate(){
+    if(typeof window==='undefined'||!window.RSMSAutoSync) return;
+    if(window.RSMS_LOCAL && window.RSMS_LOCAL.mode==='lan') return;
+    var b=document.getElementById('rsms-sync-banner');
+    if(!b){ _ensureSyncBanner(); b=document.getElementById('rsms-sync-banner'); if(!b) return; }
+    var n=window.RSMSAutoSync.pending();
+    var insecure='';
+    try{ insecure=sessionStorage.getItem('rsms_insecure_session')||''; }catch(e){}
+    if(n>0){
+      b.textContent='\u26A0 '+n+' change'+(n===1?'':'s')+' saved on this device, waiting to reach the school database';
+      b.style.display='block';
+    } else if(insecure==='1'){
+      b.textContent='\u26A0 Secure session unavailable: saves stay on this device';
+      b.style.display='block';
+    } else { b.style.display='none'; }
+  }
+  function _wireSyncBanner(){
+    if(typeof window==='undefined'||!window.addEventListener) return;
+    if(_wireSyncBanner.done) return; _wireSyncBanner.done=true;
+    window.addEventListener('rsms:sync-state', function(){ try{ _syncBannerUpdate(); }catch(e){} });
+    window.addEventListener('rsms:write-error', function(){ try{ _syncBannerUpdate(); }catch(e){} });
+    window.addEventListener('rsms:recovered',  function(){ try{ _syncBannerUpdate(); }catch(e){} });
+    _syncBannerUpdate();
   }
 
   function _write(path, data){

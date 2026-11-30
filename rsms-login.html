@@ -1720,11 +1720,22 @@ function buildIdentityStep(){
 
 function renderIdentityList(items){
   var el=document.getElementById('identity-list'); if(!el)return;
+  STATE.allowNoIdentity=false;
   if(!items.length){
     el.innerHTML='<div style="text-align:center;padding:20px;color:var(--t4);">'+
       '<div style="font-size:1.5rem;margin-bottom:8px;">&#128100;</div>'+
       '<div>No '+(STATE.role==='student'||STATE.role==='parent'?'students':'staff')+' found.<br/>'+
-      '<small>Make sure the admin has added them first.</small></div></div>';
+      (ALL_IDENTITY_ITEMS.length ?
+        '<small>Make sure the admin has added them first.</small></div></div>' :
+        '<small>Couldn\'t load the list from the school database on this device.<br/>'+
+        'You can continue without selecting a name; your records load after sign-in.</small></div></div>');
+    // A clean device has no cached list and the rules no longer serve it to a
+    // signed-out browser, which dead-ended staff logins. The role PIN alone
+    // still verifies, so allow continuing without a name.
+    if(!ALL_IDENTITY_ITEMS.length){
+      STATE.allowNoIdentity=true;
+      var btnE=document.getElementById('identity-continue-btn'); if(btnE) btnE.disabled=false;
+    }
     return;
   }
   el.innerHTML='';
@@ -1782,7 +1793,7 @@ function doLogin(){
   if(window.RSMS_FB && typeof RSMS_FB.signOutSilent === 'function'){ RSMS_FB.signOutSilent(); }
 
   // For identity roles, must have selected person
-  if(NEEDS_IDENTITY.indexOf(STATE.role)>=0 && !STATE.person){
+  if(NEEDS_IDENTITY.indexOf(STATE.role)>=0 && !STATE.person && !STATE.allowNoIdentity){
     toast('Please select yourself from the list','error');return;
   }
 
@@ -1930,14 +1941,14 @@ function checkPIN(){
   // function compares them and returns a signed token for the portal session.
   // Until that function is deployed, the legacy local check keeps working.
   var hasFn=(typeof firebase!=='undefined'&&firebase.functions)?true:false;
-  if(!hasFn){ legacyCheckPIN(ent); return; }
+  if(!hasFn){ try{ sessionStorage.setItem('rsms_insecure_session','1'); }catch(eF0){} legacyCheckPIN(ent); return; }
   try{
     var call=firebase.functions().httpsCallable('verifyGatewayPin');
     var person=STATE.person||{};
     call({schoolId:STATE.school.schoolId||'', role:STATE.role, pin:ent, staffKey:person.id||''})
       .then(function(res){
         var tok=res&&res.data&&res.data.token;
-        if(!tok||!firebase.auth){ legacyCheckPIN(ent); return; }
+        if(!tok||!firebase.auth){ try{ sessionStorage.setItem('rsms_insecure_session','1'); }catch(eF1){} legacyCheckPIN(ent); return; }
         firebase.auth().signInWithCustomToken(tok).then(function(){
           // The signed token is a real sign-in: drop the pinAuth marker so the
           // portal adopts the claims instead of treating them as a stale account.
@@ -1946,9 +1957,17 @@ function checkPIN(){
             if(s&&s.pinAuth){ delete s.pinAuth; s.gatewayAuth=true;
               sessionStorage.setItem('rsms_user',JSON.stringify(s)); }
           }catch(e){}
+          try{ sessionStorage.removeItem('rsms_insecure_session'); }catch(eCl){}
           document.getElementById('pin-input').value='';
           enterPortal();
-        }).catch(function(){ legacyCheckPIN(ent); });
+        }).catch(function(eSig){
+          // The cloud already accepted the PIN: entering on the local check
+          // now would run the portal with no signed-in session, and every
+          // save would then fail against the rules while the UI looks fine.
+          // Say so and let them retry instead.
+          try{ document.getElementById('pin-input').value=''; }catch(eIn){}
+          toast('PIN accepted, but the secure session failed to start. Check your connection and try again.','error');
+        });
       })
       .catch(function(err){
         var code=(err&&err.code)||'';
@@ -1957,6 +1976,8 @@ function checkPIN(){
         // no school is locked out before the function is deployed.
         if(code.indexOf('functions/not-found')>-1||code.indexOf('functions/unavailable')>-1||
            code.indexOf('functions/internal')>-1||code.indexOf('functions/deadline')>-1){
+          try{ sessionStorage.setItem('rsms_insecure_session','1'); }catch(eF2){}
+          toast('Secure session unavailable. RSMS will work locally; saves stay on this device until it can connect.','warn');
           legacyCheckPIN(ent); return;
         }
         if(code.indexOf('resource-exhausted')>-1||msg.indexOf('Too many failed attempts')>-1){
