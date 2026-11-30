@@ -2768,6 +2768,45 @@ window.saveFees = function(data){
 
 <script>
 // ── CT PIPELINE HELPERS ────────────────────────────────────
+/* v3.3.28: the CT submission merges with the school database copy of the
+   pipeline before writing, so it never clobbers an approval made on another
+   device, and it reads back what reviewers did on theirs. */
+function _rpMergeObj(cloud, local){
+  var out={},k;
+  for(k in (local||{})) out[k]=local[k];
+  for(k in (cloud||{})){
+    var cv=cloud[k],lv=out[k];
+    if(cv&&typeof cv==='object'&&!(cv instanceof Array)&&lv&&typeof lv==='object'&&!(lv instanceof Array)){
+      var m={},ik;
+      for(ik in lv) m[ik]=lv[ik];
+      for(ik in cv){
+        var c2=cv[ik],l2=m[ik];
+        if(typeof c2==='number'&&typeof l2==='number') m[ik]=Math.max(c2,l2);
+        else if(c2!==undefined&&c2!==null&&c2!=='') m[ik]=c2;
+      }
+      out[k]=m;
+    }
+    else if(typeof cv==='number'&&typeof lv==='number') out[k]=Math.max(cv,lv);
+    else out[k]=cv;
+  }
+  return out;
+}
+function RP_loadCT(cb){
+  var id=typeof _sid==='function'?_sid():'';
+  var local=getPipelineCT();
+  if(!id||typeof firebase==='undefined'){ cb(local); return; }
+  try{
+    firebase.database().ref('schools/'+id+'/result_pipeline').once('value').then(function(snap){
+      var cloud=snap.val();
+      if(!cloud||!Object.keys(cloud).length){ cb(local); return; }
+      var merged=_rpMergeObj(cloud,local);
+      savePipelineCT(merged);
+      cb(merged);
+    }).catch(function(){ cb(local); });
+  }catch(e){ cb(local); }
+}
+setTimeout(function(){ if(typeof RP_loadCT==='function') RP_loadCT(function(){}); },800);
+
 function getPipelineCT(){ return JSON.parse((typeof _lsget==='function'?_lsget('result_pipeline'):null)||localStorage.getItem('rsms_result_pipeline')||'{}'); }
 function savePipelineCT(p){
   var id=typeof _sid==='function'?_sid():'';
@@ -2822,7 +2861,7 @@ function submitCTForward(){
   var term=document.getElementById('ct-fwd-term').value;
   var note=document.getElementById('ct-fwd-note').value;
   if(!cls){ toast('Class not set. Go to Attendance page first.','error'); return; }
-  var p=getPipelineCT();
+  RP_loadCT(function(p){
   if(!p[cls]) p[cls]={};
   p[cls][term]=Math.max(p[cls][term]||0,1); // Stage 1 = CT submitted
   p[cls][term+'_ct_note']=note;
@@ -2831,6 +2870,7 @@ function submitCTForward(){
   savePipelineCT(p);
   document.getElementById('m-ct-forward').style.display='none';
   toast('Results forwarded to HOD ✅','success');
+  });
 }
 
 

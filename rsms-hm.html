@@ -980,7 +980,7 @@ function renderPendingActions(){
   var classes=getClasses();
   var pending=classes.filter(function(cls){
     var stage=(pipeline[cls]&&pipeline[cls][term])||0;
-    return stage>=2&&stage<3; // VP approved, waiting for principal
+    return _rpIsBasic(cls)&&stage>=2&&stage<4; // classes waiting for this portal to publish
   });
   var count=pending.length;
   document.getElementById('pending-count').textContent=count;
@@ -1020,9 +1020,13 @@ function renderPipeline(){
           ';opacity:'+(done?1:active?0.6:0.3)+';"></div>';
       }).join('')+
       '</div>'+
-      (stage<3?'<button class="btn btn-gold btn-sm" style="margin-top:10px;" onclick="approveClass(\''+cls+'\',\''+term+'\')">✅ Approve & Forward</button>':
-       stage===3?'<button class="btn btn-green btn-sm" style="margin-top:10px;" onclick="publishClass(\''+cls+'\',\''+term+'\')">📢 Publish</button>':
-       '<span style="font-size:.75rem;color:var(--green);margin-top:8px;display:block;">✅ Published</span>')+
+      (_rpIsBasic(cls)?
+       (stage>=4?'<span style="font-size:.75rem;color:var(--green);margin-top:8px;display:block;">✅ Published</span>':
+        stage>=2?'<button class="btn btn-green btn-sm" style="margin-top:10px;" onclick="publishClass(\''+cls+'\',\''+term+'\')">📢 Publish</button>':
+        '<span style="font-size:.75rem;color:var(--t4);margin-top:8px;display:block;">⏳ Awaiting HOD approval</span>'):
+       (stage>=4?'<span style="font-size:.75rem;color:var(--green);margin-top:8px;display:block;">✅ Published</span>':
+        stage>=3?'<span style="font-size:.75rem;color:var(--t4);margin-top:8px;display:block;">📋 With the Principal for publishing</span>':
+        '<span style="font-size:.75rem;color:var(--t4);margin-top:8px;display:block;">⏳ Awaiting VP approval</span>'))+
       '</div>';
   });
   document.getElementById('pipeline-list').innerHTML=html||'<div class="empty"><div class="empty-ico">🔄</div><div class="empty-txt">No classes found</div></div>';
@@ -1247,14 +1251,95 @@ function saveAllOverrides(cls,term,sess){
   toast(updates.length+' scores saved ✅','success');loadOverrideScores();
 }
 
+function getPipeline(){ try{ return JSON.parse(_lsget('result_pipeline')||'{}'); }catch(e){ return {}; } }
+function savePipeline(p){ _lsset('result_pipeline',p); }
+/* == PIPELINE CLOUD SYNC (v3.3.28) ==
+   The result pipeline and the published flag live in the school database, so a
+   submission or approval made on one device appears on every other device.
+   localStorage stays the offline mirror: cloud values win on merge, stage
+   numbers keep the furthest step, and an empty cloud is seeded from local
+   storage. Routing: basic classes (Creche, Baby Class, Nursery, KG, Primary)
+   publish through the Head Teacher; secondary classes (JSS/SSS) publish
+   through the Principal after VP approval. The class teacher's comment and
+   signature are carried and shown at every stage. */
+function _rpIsBasic(cls){ return /^(creche|cr\u00e8che|baby|nursery|kg|kindergar|primary|basic|pre)/i.test(String(cls||'').trim()); }
+function _rpMergeObj(cloud, local){
+  var out={},k;
+  for(k in (local||{})) out[k]=local[k];
+  for(k in (cloud||{})){
+    var cv=cloud[k],lv=out[k];
+    if(cv&&typeof cv==='object'&&!(cv instanceof Array)&&lv&&typeof lv==='object'&&!(lv instanceof Array)){
+      var m={},ik;
+      for(ik in lv) m[ik]=lv[ik];
+      for(ik in cv){
+        var c2=cv[ik],l2=m[ik];
+        if(typeof c2==='number'&&typeof l2==='number') m[ik]=Math.max(c2,l2);
+        else if(c2!==undefined&&c2!==null&&c2!=='') m[ik]=c2;
+      }
+      out[k]=m;
+    }
+    else if(typeof cv==='number'&&typeof lv==='number') out[k]=Math.max(cv,lv);
+    else out[k]=cv;
+  }
+  return out;
+}
+function RP_load(cb){
+  var id=_sid(),local=getPipeline();
+  if(!id||typeof firebase==='undefined'||!firebase.database){ cb(local); return; }
+  try{
+    firebase.database().ref('schools/'+id+'/result_pipeline').once('value').then(function(snap){
+      var cloud=snap.val();
+      if(!cloud||!Object.keys(cloud).length){
+        if(Object.keys(local).length){ try{ firebase.database().ref('schools/'+id+'/result_pipeline').set(local); }catch(e){} }
+        cb(local); return;
+      }
+      var merged=_rpMergeObj(cloud,local);
+      savePipeline(merged);
+      cb(merged);
+    }).catch(function(){ cb(local); });
+  }catch(e){ cb(local); }
+}
+function RP_loadPub(cb){
+  var id=_sid(),local={};
+  try{ local=JSON.parse(_lsget('published_results')||'{}'); }catch(e){ local={}; }
+  if(!id||typeof firebase==='undefined'||!firebase.database){ cb(local); return; }
+  try{
+    firebase.database().ref('schools/'+id+'/published_results').once('value').then(function(snap){
+      var cloud=snap.val()||{};
+      var merged=_rpMergeObj(cloud,local);
+      _lsset('published_results',merged);
+      cb(merged);
+    }).catch(function(){ cb(local); });
+  }catch(e){ cb(local); }
+}
+/* The class teacher's comment and signature ride along through every stage. */
+var RP_SIGS=null;
+function RP_loadSigs(cb){
+  if(RP_SIGS){ cb(RP_SIGS); return; }
+  var id=_sid();
+  if(!id||typeof firebase==='undefined'||!firebase.database){ cb({}); return; }
+  try{
+    firebase.database().ref('schools/'+id+'/signatures').once('value').then(function(snap){
+      RP_SIGS=snap.val()||{}; cb(RP_SIGS);
+    }).catch(function(){ cb({}); });
+  }catch(e){ cb({}); }
+}
+function RP_ctSigHtml(sigs, cls, term){
+  var rd=null,rk;
+  for(rk in (sigs||{})){ if(/class|\bct\b/i.test(rk)){ rd=sigs[rk]; break; } }
+  if(!rd) return '';
+  var ck=String(cls||'').replace(/\s+/g,'_')+'_'+String(term||'').replace(/\s+/g,'_');
+  var d=rd[ck]||rd['global'];
+  if(d&&(d.img||d.dataUrl)) return '<div style="margin-top:6px;display:flex;align-items:center;gap:8px;"><img src="'+(d.img||d.dataUrl)+'" alt="Class teacher signature" style="height:40px;background:#fff;border:1px solid var(--line2);border-radius:4px;padding:2px;"/><span style="font-size:.68rem;color:var(--t4);">CT signature'+(d.name?' \u00b7 '+d.name:'')+'</span></div>';
+  return '';
+}
+
 /* ── PUBLISH ── */
 function approveClass(cls,term){
-  var pipeline=JSON.parse(_lsget('result_pipeline')||'{}');
-  if(!pipeline[cls]) pipeline[cls]={};
-  pipeline[cls][term]=3; // Principal approved
-  _lsset('result_pipeline',pipeline);
-  logActivity('✅','Approved results for '+cls+' — '+term);
-  toast(cls+' approved ✅','success');
+  /* v3.3.28: the Head Teacher no longer self-approves results. Basic classes are
+     approved by the HOD before they reach this portal for publishing; secondary
+     classes go HOD → VP → Principal. */
+  toast('The HOD approves results first. Basic classes arrive here after HOD approval; secondary classes go HOD → VP → Principal.','info');
   renderPipeline();
 }
 function quickApprove(cls){
@@ -1263,54 +1348,74 @@ function quickApprove(cls){
   renderHome();
 }
 function publishClass(cls,term){
-  var pipeline=JSON.parse(_lsget('result_pipeline')||'{}');
+  RP_load(function(pipeline){
+  RP_loadPub(function(pub){
   if(!pipeline[cls]) pipeline[cls]={};
   pipeline[cls][term]=4; // Published
-  _lsset('result_pipeline',pipeline);
-  // Write published flag
-  var pub=JSON.parse(_lsget('published_results')||'{}');
   if(!pub[cls]) pub[cls]={};
   pub[cls][term]=new Date().toISOString();
+  _lsset('result_pipeline',pipeline);
   _lsset('published_results',pub);
   logActivity('📢','Published results for '+cls+' — '+term);
   if(typeof RSMS_NOTIFY!=='undefined') RSMS_NOTIFY.trigger('results_published',{cls:cls,term:term});
   toast(cls+' results published! 🎉','success');
   renderPipeline();
+  });
+});
 }
 function renderPublishPage(){
+  RP_load(function(pipeline){
+  RP_loadPub(function(pub){
+  RP_loadSigs(function(sigs){
+    _renderPublishPageBody(pipeline,pub,sigs);
+  });
+  });
+  });
+}
+function _renderPublishPageBody(pipeline,pub,sigs){
   var classes=getClasses();
-  var pipeline=JSON.parse(_lsget('result_pipeline')||'{}');
-  var pub=JSON.parse(_lsget('published_results')||'{}');
   var school=getSchool();
   var term=school.term||'First Term';
   var html='';
   classes.forEach(function(cls){
     var stage=(pipeline[cls]&&pipeline[cls][term])||0;
     var isPublished=pub[cls]&&pub[cls][term];
+    var basic=_rpIsBasic(cls);
+    var ctNote=(pipeline[cls]&&pipeline[cls][term+'_ct_note'])||'';
+    var ctAt=(pipeline[cls]&&pipeline[cls][term+'_ct_submitted_at'])||'';
+    var action;
+    if(isPublished){
+      action='<span class="badge badge-green">✅ Published</span>';
+    } else if(basic){
+      action=stage>=2
+        ?'<button class="btn btn-green btn-sm" onclick="publishClass(\''+cls+'\',\''+term+'\')">📢 Publish</button>'
+        :'<span class="badge badge-red">⏳ Awaiting HOD approval</span>';
+    } else {
+      action=stage>=3
+        ?'<span style="font-size:.75rem;color:var(--t4);">📋 With the Principal for publishing</span>'
+        :'<span class="badge badge-red">⏳ Awaiting VP approval</span>';
+    }
     html+='<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);">'+
-      '<div style="flex:1;"><div style="font-weight:700;font-size:.9rem;">'+cls+'</div>'+
-      '<div style="font-size:.72rem;color:var(--t3);">'+term+'</div></div>'+
-      (isPublished?
-        '<span class="badge badge-green">✅ Published</span>':
-        stage>=3?
-          '<button class="btn btn-green btn-sm" onclick="publishClass(\''+cls+'\',\''+term+'\')">📢 Publish</button>':
-          stage>=2?
-            '<button class="btn btn-gold btn-sm" onclick="approveClass(\''+cls+'\',\''+term+'\')">✅ Approve First</button>':
-            '<span class="badge badge-red">⏳ Not Ready</span>')+
-      '</div>';
+      '<div style="flex:1;"><div style="font-weight:700;font-size:.9rem;">'+cls+' <span style="font-size:.62rem;color:var(--t4);">'+(basic?'basic':'secondary')+'</span></div>'+
+      '<div style="font-size:.72rem;color:var(--t3);">'+term+(ctAt?' · CT submitted '+new Date(ctAt).toLocaleDateString():'')+'</div>'+
+      (ctNote?'<div style="font-size:.72rem;color:var(--t2);">💬 CT: '+ctNote+'</div>':'')+
+      RP_ctSigHtml(sigs,cls,term)+
+      '</div>'+action+'</div>';
   });
   document.getElementById('publish-classes-list').innerHTML=html||'<div class="empty"><div class="empty-ico">📢</div><div class="empty-txt">No classes found</div></div>';
 }
+
 function publishAll(){
+  RP_load(function(pipeline){
+  RP_loadPub(function(pub){
   var classes=getClasses();
-  var pipeline=JSON.parse(_lsget('result_pipeline')||'{}');
-  var pub=JSON.parse(_lsget('published_results')||'{}');
   var school=getSchool();
   var term=school.term||'First Term';
   var count=0;
   classes.forEach(function(cls){
     var stage=(pipeline[cls]&&pipeline[cls][term])||0;
-    if(stage>=3){
+    var eligible=!(pub[cls]&&pub[cls][term])&&(_rpIsBasic(cls)?stage>=2:stage>=3);
+    if(eligible){
       if(!pipeline[cls]) pipeline[cls]={}; pipeline[cls][term]=4;
       if(!pub[cls]) pub[cls]={}; pub[cls][term]=new Date().toISOString();
       count++;
@@ -1321,6 +1426,8 @@ function publishAll(){
   logActivity('📢','Published all approved results — '+count+' classes');
   toast(count+' classes published! 🎉','success');
   renderPublishPage();
+  });
+});
 }
 
 /* ── STAFF PAGE ── */
@@ -1439,6 +1546,8 @@ window.addEventListener('load',function(){
 });
 
 function initPortal(){
+  setTimeout(function(){ if(typeof RP_load==='function') RP_load(function(){}); if(typeof RP_loadPub==='function') RP_loadPub(function(){}); },400);
+
   var school=getSchool();
   var user=JSON.parse(sessionStorage.getItem('rsms_user')||'{}');
   // Auth check

@@ -234,6 +234,45 @@ function _publishedFor(cls,term){
   try{ pub=JSON.parse(_lsget('published_results')||'{}'); }catch(e){}
   return !!(pub&&pub[cls]&&pub[cls][term]);
 }
+/* v3.3.28: the published flag and pipeline stage live in the school database.
+   Sync them into local storage on load so the publish gate reflects what the
+   Head Teacher or Principal published, from any device. */
+function _rpMergeObj(cloud, local){
+  var out={},k;
+  for(k in (local||{})) out[k]=local[k];
+  for(k in (cloud||{})){
+    var cv=cloud[k],lv=out[k];
+    if(cv&&typeof cv==='object'&&!(cv instanceof Array)&&lv&&typeof lv==='object'&&!(lv instanceof Array)){
+      var m={},ik;
+      for(ik in lv) m[ik]=lv[ik];
+      for(ik in cv){
+        var c2=cv[ik],l2=m[ik];
+        if(typeof c2==='number'&&typeof l2==='number') m[ik]=Math.max(c2,l2);
+        else if(c2!==undefined&&c2!==null&&c2!=='') m[ik]=c2;
+      }
+      out[k]=m;
+    }
+    else if(typeof cv==='number'&&typeof lv==='number') out[k]=Math.max(cv,lv);
+    else out[k]=cv;
+  }
+  return out;
+}
+(function(){
+  var id=(typeof _sid==='function')?_sid():'';
+  if(!id||typeof firebase==='undefined'||!firebase.database) return;
+  function rpPull(key){
+    try{
+      firebase.database().ref('schools/'+id+'/'+key).once('value').then(function(snap){
+        var cloud=snap.val();
+        if(!cloud||!Object.keys(cloud).length) return;
+        var local={}; try{ local=JSON.parse(_lsget(key)||'{}'); }catch(e){ local={}; }
+        _lsset(key,_rpMergeObj(cloud,local));
+      }).catch(function(){});
+    }catch(e){}
+  }
+  rpPull('published_results'); rpPull('result_pipeline');
+})();
+
 function gateTeacherResults(cls,term){
   if(!_fromTeacherPortal()) return false;
   if(_publishedFor(cls,term)) return false;
