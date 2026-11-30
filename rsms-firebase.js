@@ -720,6 +720,7 @@ var RSMS_FB = (function(){
         if(_sid !== listenSid) return;
         var val = snap.val();
         if(val !== null){
+          if(Array.isArray(val) && KEYED_MAPS[key]) val={}; // legacy mangled cloud cache: rebuild from the next save
           var data = Array.isArray(val) ? val.filter(Boolean) : (typeof val==='object' ? (KEYED_MAPS[key] ? val : Object.values(val).filter(Boolean)) : val);
           // Write to BOTH scoped and unscoped keys
           _lsSet(key, data);
@@ -898,6 +899,7 @@ var RSMS_FB = (function(){
   }
 
   function saveCTRemarks(data){
+    if(!data||typeof data!=='object') data={}; else data=Object.assign({},data); // keyed map, never an array
     _lsSet('ct_remarks', data);
     if(_sid) _write('schools/'+_sid+'/ct_remarks', data);
   }
@@ -1046,6 +1048,7 @@ var RSMS_FB = (function(){
             try{ localStorage.setItem('rsms_school', json); }catch(e){}
             if(val.logoUrl) try{ localStorage.setItem('rsms_school_logo', val.logoUrl); }catch(e){}
           } else {
+            if(Array.isArray(val) && KEYED_MAPS[key]) val={}; // legacy mangled cloud cache: rebuild from the next save
             var data = Array.isArray(val)?val.filter(Boolean):(typeof val==='object'?(KEYED_MAPS[key]?val:Object.values(val).filter(Boolean)):val);
             // Write to BOTH scoped and unscoped
             _lsSet(key, data);

@@ -2190,10 +2190,21 @@ function openAddStudentModal(){
 window.onPage_remarks = initRemarksPage;
 
 function getCTRemarks(){
-  return JSON.parse(localStorage.getItem(_key('ct_remarks'))||rsmsCacheGetRaw('ct_remarks')||'{}');
+  // A legacy mangled cache stored the remarks as an ARRAY. JSON.stringify of
+  // an array drops every named key, so a save on top of it erased the remarks
+  // ("saved" then gone). Fall back to the older unscoped cache, which may
+  // still hold the proper map, and never hand an array to the save path.
+  var d=null;
+  try{ d=JSON.parse(localStorage.getItem(_key('ct_remarks'))||'null'); }catch(e){ d=null; }
+  if(!d||typeof d!=='object'||Array.isArray(d)){
+    try{ d=JSON.parse(rsmsCacheGetRaw('ct_remarks')||'null'); }catch(e2){ d=null; }
+    if(!d||typeof d!=='object'||Array.isArray(d)) d={};
+  }
+  return d;
 }
 function saveCTRemarks(d){
   var id=_sid();
+  if(!d||typeof d!=='object') d={}; else d=Object.assign({},d); // never stringify an array: it drops named keys
   var json=JSON.stringify(d);
   // Write ALL possible keys so results-print can find it
   rsmsCacheSetRaw('ct_remarks',json);

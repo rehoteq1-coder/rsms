@@ -1,5 +1,5 @@
 {
-  "version": "3.3.31",
-  "built": "2026-11-30T20:32:54+01:00",
-  "note": "Print fix: the report card page now pulls the school's saved class-teacher remarks from the database before building each card, so any device prints the CT Comment row, not only the device that saved the remark. Also fixes a missing storage helper on that page that had silently disabled its publish-flag and pipeline pulls, and ignores legacy mangled remark caches. No changes to how remarks are saved (v3.3.29) or forwarded (v3.3.28)."
+  "version": "3.3.32",
+  "built": "2026-11-30T21:56:55+01:00",
+  "note": "Two fixes. (1) Remarks: the class teacher's remark reader accepted a legacy mangled array cache, and JSON.stringify of an array drops every named key, so each save on top of it erased the remarks (saved, then gone) and pushed the mangled shape back to the cloud. The reader now recovers the proper map or starts clean, the save path never stringifies an array, and the sync listener, warm cache and cloud write normalise a keyed-map array to an empty map so the next save repairs the database. (2) Report card: removed the \"Saved marking schemes\" block from the printed card and increased the card's font sizes."
 }

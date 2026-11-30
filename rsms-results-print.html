@@ -64,7 +64,7 @@ select.fi option{background:var(--card);}
   margin:0 auto 20px;
   padding:10mm 12mm;
   font-family:'Times New Roman',serif;
-  font-size:11pt;
+  font-size:12pt;
   border:1px solid #ccc;
   position:relative;
 }
@@ -73,16 +73,16 @@ select.fi option{background:var(--card);}
 }
 .rc-school-header{text-align:center;border-bottom:3px double #000;padding-bottom:8px;margin-bottom:8px;}
 .rc-school-logo{width:70px;height:70px;object-fit:contain;margin-bottom:4px;}
-.rc-school-name{font-size:16pt;font-weight:bold;text-transform:uppercase;letter-spacing:.05em;}
-.rc-school-addr{font-size:9pt;color:#444;margin-top:2px;}
-.rc-school-motto{font-style:italic;font-size:9pt;color:#333;margin-top:2px;}
-.rc-title{text-align:center;font-size:12pt;font-weight:bold;background:#f0f0f0;padding:4px;margin:6px 0;border:1px solid #aaa;text-transform:uppercase;letter-spacing:.1em;}
+.rc-school-name{font-size:17pt;font-weight:bold;text-transform:uppercase;letter-spacing:.05em;}
+.rc-school-addr{font-size:10pt;color:#444;margin-top:2px;}
+.rc-school-motto{font-style:italic;font-size:10pt;color:#333;margin-top:2px;}
+.rc-title{text-align:center;font-size:13pt;font-weight:bold;background:#f0f0f0;padding:4px;margin:6px 0;border:1px solid #aaa;text-transform:uppercase;letter-spacing:.1em;}
 .rc-info-grid{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid #aaa;margin-bottom:8px;}
-.rc-info-cell{padding:4px 8px;font-size:9.5pt;border-bottom:1px solid #ddd;}
+.rc-info-cell{padding:4px 8px;font-size:10.5pt;border-bottom:1px solid #ddd;}
 .rc-info-cell:nth-child(odd){border-right:1px solid #ddd;background:#fafafa;}
 .rc-info-cell span{font-weight:bold;}
-.rc-scores-table{width:100%;border-collapse:collapse;margin-bottom:8px;font-size:9.5pt;}
-.rc-scores-table th{background:#1a1a2e;color:#fff;padding:5px 4px;text-align:center;font-size:8.5pt;}
+.rc-scores-table{width:100%;border-collapse:collapse;margin-bottom:8px;font-size:10.5pt;}
+.rc-scores-table th{background:#1a1a2e;color:#fff;padding:5px 4px;text-align:center;font-size:9.5pt;}
 .rc-scores-table th:first-child{text-align:left;padding-left:6px;}
 .rc-scores-table td{padding:4px;border-bottom:1px solid #eee;text-align:center;}
 .rc-scores-table td:first-child{text-align:left;padding-left:6px;}
@@ -94,16 +94,16 @@ select.fi option{background:var(--card);}
 .rc-grade-E{color:#991b1b;}
 .rc-grade-F{color:#7f1d1d;font-weight:bold;}
 .rc-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border:1px solid #aaa;margin-bottom:8px;text-align:center;}
-.rc-summary-cell{padding:5px;border-right:1px solid #ddd;font-size:9pt;}
+.rc-summary-cell{padding:5px;border-right:1px solid #ddd;font-size:10pt;}
 .rc-summary-cell:last-child{border-right:none;}
-.rc-summary-cell .val{font-size:13pt;font-weight:bold;}
-.rc-summary-cell .lbl{font-size:7.5pt;color:#555;text-transform:uppercase;}
-.rc-remarks-section{border:1px solid #aaa;padding:6px 8px;margin-bottom:6px;font-size:9.5pt;}
+.rc-summary-cell .val{font-size:14pt;font-weight:bold;}
+.rc-summary-cell .lbl{font-size:8.5pt;color:#555;text-transform:uppercase;}
+.rc-remarks-section{border:1px solid #aaa;padding:6px 8px;margin-bottom:6px;font-size:10.5pt;}
 .rc-remarks-section .label{font-weight:bold;margin-bottom:3px;}
 .rc-sig-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:8px;}
-.rc-sig-box{text-align:center;font-size:8.5pt;}
+.rc-sig-box{text-align:center;font-size:9.5pt;}
 .rc-sig-line{border-top:1px solid #000;margin-top:20px;padding-top:3px;}
-.rc-footer{text-align:center;font-size:8pt;color:#666;border-top:1px solid #ddd;padding-top:4px;margin-top:6px;}
+.rc-footer{text-align:center;font-size:9pt;color:#666;border-top:1px solid #ddd;padding-top:4px;margin-top:6px;}
 </style>
 </head>
 <body>
@@ -826,14 +826,14 @@ function generateCards(){
       var gc=gradeClass(g);
       subjectRows+=
         '<tr>'+
-          '<td style="text-align:center;padding:3px 4px;font-size:8pt;border:1px solid #ccc;">'+(idx+1)+'</td>'+
-          '<td style="text-align:left;padding:3px 6px;font-size:8pt;border:1px solid #ccc;">'+subj+'</td>'+
-          reportFields.map(function(f){return '<td style="text-align:center;padding:3px 4px;font-size:8pt;border:1px solid #ccc;">'+(v.values[f]===null||v.values[f]===undefined?'—':v.values[f]+' / '+v.scheme[f])+'</td>';}).join('')+
-          '<td style="text-align:center;padding:3px 4px;font-weight:700;font-size:8pt;border:1px solid #ccc;background:#fef9ee;">'+tot+' / '+v.totalMax+(v.complete?'':'*')+'</td>'+
-          (showCumulative?'<td style="text-align:center;padding:3px 4px;font-size:8pt;border:1px solid #ccc;color:#555;">'+(cum!==null?cum.total+' / '+cum.totalMax:'—')+'</td>':'') +
-          (showCumulative?'<td style="text-align:center;padding:3px 4px;font-weight:700;font-size:8pt;border:1px solid #ccc;background:#fef3c7;">'+grandTot+' / '+possible+'</td>':'') +
-          '<td style="text-align:center;padding:3px 4px;font-weight:800;font-size:8pt;border:1px solid #ccc;" class="'+gc+'">'+g+'</td>'+
-          '<td style="text-align:center;padding:3px 4px;font-size:8pt;border:1px solid #ccc;">'+rem+'</td>'+
+          '<td style="text-align:center;padding:3px 4px;font-size:9pt;border:1px solid #ccc;">'+(idx+1)+'</td>'+
+          '<td style="text-align:left;padding:3px 6px;font-size:9pt;border:1px solid #ccc;">'+subj+'</td>'+
+          reportFields.map(function(f){return '<td style="text-align:center;padding:3px 4px;font-size:9pt;border:1px solid #ccc;">'+(v.values[f]===null||v.values[f]===undefined?'—':v.values[f]+' / '+v.scheme[f])+'</td>';}).join('')+
+          '<td style="text-align:center;padding:3px 4px;font-weight:700;font-size:9pt;border:1px solid #ccc;background:#fef9ee;">'+tot+' / '+v.totalMax+(v.complete?'':'*')+'</td>'+
+          (showCumulative?'<td style="text-align:center;padding:3px 4px;font-size:9pt;border:1px solid #ccc;color:#555;">'+(cum!==null?cum.total+' / '+cum.totalMax:'—')+'</td>':'') +
+          (showCumulative?'<td style="text-align:center;padding:3px 4px;font-weight:700;font-size:9pt;border:1px solid #ccc;background:#fef3c7;">'+grandTot+' / '+possible+'</td>':'') +
+          '<td style="text-align:center;padding:3px 4px;font-weight:800;font-size:9pt;border:1px solid #ccc;" class="'+gc+'">'+g+'</td>'+
+          '<td style="text-align:center;padding:3px 4px;font-size:9pt;border:1px solid #ccc;">'+rem+'</td>'+
         '</tr>';
     });
 
@@ -848,9 +848,9 @@ function generateCards(){
     affTraits.forEach(function(t){
       var val=String(ctAffective[t]||'5');
       affRows+='<tr>'+
-        '<td style="border:1px solid #ccc;padding:3px 7px;font-size:8pt;">'+t+'</td>'+
-        '<td style="border:1px solid #ccc;padding:3px 7px;text-align:center;font-size:9pt;color:#d4a843;">'+(ratings[parseInt(val)]||'★★★★★')+'</td>'+
-        '<td style="border:1px solid #ccc;padding:3px 7px;font-size:8pt;">'+(ratingLabels[val]||'Excellent')+'</td>'+
+        '<td style="border:1px solid #ccc;padding:3px 7px;font-size:9pt;">'+t+'</td>'+
+        '<td style="border:1px solid #ccc;padding:3px 7px;text-align:center;font-size:10pt;color:#d4a843;">'+(ratings[parseInt(val)]||'★★★★★')+'</td>'+
+        '<td style="border:1px solid #ccc;padding:3px 7px;font-size:9pt;">'+(ratingLabels[val]||'Excellent')+'</td>'+
       '</tr>';
     });
 
@@ -860,9 +860,9 @@ function generateCards(){
     psyTraits.forEach(function(t){
       var val=String(ctPsychomotor[t]||'5');
       psyRows+='<tr>'+
-        '<td style="border:1px solid #ccc;padding:3px 7px;font-size:8pt;">'+t+'</td>'+
-        '<td style="border:1px solid #ccc;padding:3px 7px;text-align:center;font-size:9pt;color:#0ea5e9;">'+(ratings[parseInt(val)]||'★★★★★')+'</td>'+
-        '<td style="border:1px solid #ccc;padding:3px 7px;font-size:8pt;">'+(ratingLabels[val]||'Excellent')+'</td>'+
+        '<td style="border:1px solid #ccc;padding:3px 7px;font-size:9pt;">'+t+'</td>'+
+        '<td style="border:1px solid #ccc;padding:3px 7px;text-align:center;font-size:10pt;color:#0ea5e9;">'+(ratings[parseInt(val)]||'★★★★★')+'</td>'+
+        '<td style="border:1px solid #ccc;padding:3px 7px;font-size:9pt;">'+(ratingLabels[val]||'Excellent')+'</td>'+
       '</tr>';
     });
 
@@ -876,7 +876,7 @@ function generateCards(){
     var phHtml=showPhoto
       ? (ph
         ? '<img src="'+ph+'" style="width:75px;height:90px;object-fit:cover;border:1px solid #aaa;display:block;"/>'
-        : '<div style="width:75px;height:90px;border:1px dashed #bbb;display:flex;align-items:center;justify-content:center;font-size:6.5pt;color:#aaa;text-align:center;background:#fafafa;">Passport Photo</div>')
+        : '<div style="width:75px;height:90px;border:1px dashed #bbb;display:flex;align-items:center;justify-content:center;font-size:7.5pt;color:#aaa;text-align:center;background:#fafafa;">Passport Photo</div>')
       : '';
 
     var termOrder3=['First Term','Second Term','Third Term'];
@@ -893,19 +893,19 @@ function generateCards(){
       '<div style="border-bottom:3px solid #1a0a3e;padding-bottom:8px;margin-bottom:8px;text-align:center;position:relative;">'+
         (phHtml?'<div style="position:absolute;top:0;right:0;">'+phHtml+'</div>':'')+
         (LOGO?'<img src="'+LOGO+'" style="width:84px;height:84px;object-fit:contain;display:block;margin:0 auto 4px;"/>':'')+
-          '<div style="font-size:16pt;font-weight:900;color:#1a0a3e;font-family:Georgia,serif;">'+SCHOOL.name+'</div>'+
-          (SCHOOL.address?'<div style="font-size:8.5pt;color:#555;margin-top:2px;">'+SCHOOL.address+'</div>':'')+
-          (SCHOOL.phone?'<div style="font-size:8.5pt;color:#555;">Tel: '+SCHOOL.phone+'</div>':'')+
-          (SCHOOL.motto?'<div style="font-size:8pt;color:#1a0a3e;font-style:italic;margin-top:2px;">'+SCHOOL.motto+'</div>':'')+
+          '<div style="font-size:17pt;font-weight:900;color:#1a0a3e;font-family:Georgia,serif;">'+SCHOOL.name+'</div>'+
+          (SCHOOL.address?'<div style="font-size:9.5pt;color:#555;margin-top:2px;">'+SCHOOL.address+'</div>':'')+
+          (SCHOOL.phone?'<div style="font-size:9.5pt;color:#555;">Tel: '+SCHOOL.phone+'</div>':'')+
+          (SCHOOL.motto?'<div style="font-size:9pt;color:#1a0a3e;font-style:italic;margin-top:2px;">'+SCHOOL.motto+'</div>':'')+
       '</div>'+
 
       // ── REPORT TITLE ──
-      '<div style="text-align:center;background:#1a0a3e;color:#fff;padding:5px;margin-bottom:8px;font-size:11pt;font-weight:800;letter-spacing:1px;">'+
+      '<div style="text-align:center;background:#1a0a3e;color:#fff;padding:5px;margin-bottom:8px;font-size:12pt;font-weight:800;letter-spacing:1px;">'+
         'TERMINAL REPORT &mdash; '+term.toUpperCase()+' '+sess+
       '</div>'+
 
       // ── STUDENT BIO ──
-      '<table style="width:100%;border-collapse:collapse;font-size:8.8pt;margin-bottom:8px;">'+
+      '<table style="width:100%;border-collapse:collapse;font-size:9.8pt;margin-bottom:8px;">'+
         '<tr>'+
           '<td style="background:#1a0a3e;color:#fff;padding:4px 8px;font-weight:700;width:18%;">Student Name</td>'+
           '<td style="padding:4px 8px;border:1px solid #ccc;font-weight:700;width:32%;">'+name+'</td>'+
@@ -927,14 +927,14 @@ function generateCards(){
       '</table>'+
 
       // ── COGNITIVE DOMAIN ──
-      '<div style="font-size:9pt;font-weight:800;color:#fff;background:#1a0a3e;padding:4px 8px;margin-bottom:0;">A. COGNITIVE DOMAIN &mdash; ACADEMIC PERFORMANCE</div>'+
-      '<table style="width:100%;border-collapse:collapse;font-size:8pt;margin-bottom:6px;border:1px solid #bbb;">'+
+      '<div style="font-size:10pt;font-weight:800;color:#fff;background:#1a0a3e;padding:4px 8px;margin-bottom:0;">A. COGNITIVE DOMAIN &mdash; ACADEMIC PERFORMANCE</div>'+
+      '<table style="width:100%;border-collapse:collapse;font-size:9pt;margin-bottom:6px;border:1px solid #bbb;">'+
         '<thead>'+
           '<tr style="background:#2c3e6b;color:#fff;">'+
             '<th style="padding:4px 6px;text-align:left;border:1px solid #aaa;width:4%;">S/N</th>'+
             '<th style="padding:4px 6px;text-align:left;border:1px solid #aaa;width:22%;">Subject</th>'+
-            reportFields.map(function(f){return '<th style="padding:4px 6px;text-align:center;border:1px solid #aaa;">'+componentLabels[f]+'<br><span style="font-size:6pt;font-weight:400;">score / max</span></th>';}).join('')+
-            '<th style="padding:4px 6px;text-align:center;border:1px solid #aaa;background:#d4a843;color:#000;">Total<br><span style="font-size:6pt;font-weight:400;">score / max</span></th>'+
+            reportFields.map(function(f){return '<th style="padding:4px 6px;text-align:center;border:1px solid #aaa;">'+componentLabels[f]+'<br><span style="font-size:7pt;font-weight:400;">score / max</span></th>';}).join('')+
+            '<th style="padding:4px 6px;text-align:center;border:1px solid #aaa;background:#d4a843;color:#000;">Total<br><span style="font-size:7pt;font-weight:400;">score / max</span></th>'+
             (showCum?'<th style="padding:4px 6px;text-align:center;border:1px solid #aaa;width:8%;background:#fef3c7;color:#000;">Prev<br>Terms</th>':'') +
             (showCum?'<th style="padding:4px 6px;text-align:center;border:1px solid #aaa;width:9%;background:#fef3c7;color:#000;">Grand<br>Total</th>':'') +
             '<th style="padding:4px 6px;text-align:center;border:1px solid #aaa;width:7%;">Grade</th>'+
@@ -943,20 +943,19 @@ function generateCards(){
         '</thead>'+
         '<tbody>'+subjectRows+'</tbody>'+
         '<tfoot>'+
-          '<tr style="background:#eef0f5;font-weight:800;font-size:8pt;">'+
-            '<td colspan="'+(reportFields.length+1)+'" style="padding:4px 8px;border:1px solid #bbb;text-align:right;font-size:8pt;font-weight:800;">Total / Average:</td>'+
+          '<tr style="background:#eef0f5;font-weight:800;font-size:9pt;">'+
+            '<td colspan="'+(reportFields.length+1)+'" style="padding:4px 8px;border:1px solid #bbb;text-align:right;font-size:9pt;font-weight:800;">Total / Average:</td>'+
             '<td style="padding:4px 8px;border:1px solid #bbb;text-align:center;background:#d4a843;color:#000;font-weight:800;">'+grandTotal+' / '+stuTotals.totalMax+'</td>'+
             (showCum?'<td style="border:1px solid #bbb;"></td>':'') +
             (showCum?'<td style="padding:4px 8px;border:1px solid #bbb;text-align:center;background:#fef3c7;">'+grandTotalWithCum+'</td>':'') +
             '<td style="padding:4px 8px;border:1px solid #bbb;text-align:center;color:#1a0a3e;">'+finalGrade+'</td>'+
-            '<td style="padding:4px 8px;border:1px solid #bbb;text-align:center;color:#1a0a3e;font-size:8pt;">'+finalAvg+'%</td>'+
+            '<td style="padding:4px 8px;border:1px solid #bbb;text-align:center;color:#1a0a3e;font-size:9pt;">'+finalAvg+'%</td>'+
           '</tr>'+
         '</tfoot>'+
       '</table>'+
 
-      '<div style="font-size:6.5pt;color:#555;margin:3px 0;padding:3px 5px;background:#f9f9f9;border:1px solid #eee;"><b>Saved marking schemes:</b> '+schemeNotes.join(' · ')+'. * Incomplete historical row. Percentages and cumulative totals use each record’s own maximums.</div>'+
       // ── GRADE KEY ──
-      '<div style="font-size:6.5pt;color:#555;margin-bottom:6px;padding:3px 5px;background:#f9f9f9;border:1px solid #eee;">'+
+      '<div style="font-size:7.5pt;color:#555;margin-bottom:6px;padding:3px 5px;background:#f9f9f9;border:1px solid #eee;">'+
         '<b>Grade Key:</b> A1(75-100)=Excellent | B2(70-74)=V.Good | B3(65-69)=Good | C4(60-64)=Credit | C5(55-59)=Credit | C6(50-54)=Credit | D7(45-49)=Pass | E8(40-44)=Pass | F9(0-39)=Fail'+
       '</div>'+
 
@@ -964,8 +963,8 @@ function generateCards(){
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">'+
 
         '<div>'+
-          '<div style="font-size:8.5pt;font-weight:800;color:#fff;background:#22c55e;padding:3px 8px;margin-bottom:0;">B. AFFECTIVE DOMAIN</div>'+
-          '<table style="width:100%;border-collapse:collapse;font-size:7.5pt;border:1px solid #ccc;">'+
+          '<div style="font-size:9.5pt;font-weight:800;color:#fff;background:#22c55e;padding:3px 8px;margin-bottom:0;">B. AFFECTIVE DOMAIN</div>'+
+          '<table style="width:100%;border-collapse:collapse;font-size:8.5pt;border:1px solid #ccc;">'+
             '<thead><tr style="background:#dcfce7;">'+
               '<th style="padding:3px 5px;text-align:left;border:1px solid #ccc;width:45%;">Trait</th>'+
               '<th style="padding:3px 5px;text-align:center;border:1px solid #ccc;width:30%;">Rating</th>'+
@@ -973,12 +972,12 @@ function generateCards(){
             '</tr></thead>'+
             '<tbody>'+affRows+'</tbody>'+
           '</table>'+
-          '<div style="font-size:6pt;color:#777;margin-top:2px;">5=Excellent 4=Good 3=Fair 2=Poor 1=Unsatisfactory</div>'+
+          '<div style="font-size:7pt;color:#777;margin-top:2px;">5=Excellent 4=Good 3=Fair 2=Poor 1=Unsatisfactory</div>'+
         '</div>'+
 
         '<div>'+
-          '<div style="font-size:8.5pt;font-weight:800;color:#fff;background:#0ea5e9;padding:3px 8px;margin-bottom:0;">C. PSYCHOMOTOR DOMAIN</div>'+
-          '<table style="width:100%;border-collapse:collapse;font-size:7.5pt;border:1px solid #ccc;">'+
+          '<div style="font-size:9.5pt;font-weight:800;color:#fff;background:#0ea5e9;padding:3px 8px;margin-bottom:0;">C. PSYCHOMOTOR DOMAIN</div>'+
+          '<table style="width:100%;border-collapse:collapse;font-size:8.5pt;border:1px solid #ccc;">'+
             '<thead><tr style="background:#e0f2fe;">'+
               '<th style="padding:3px 5px;text-align:left;border:1px solid #ccc;width:45%;">Skill</th>'+
               '<th style="padding:3px 5px;text-align:center;border:1px solid #ccc;width:30%;">Rating</th>'+
@@ -986,13 +985,13 @@ function generateCards(){
             '</tr></thead>'+
             '<tbody>'+psyRows+'</tbody>'+
           '</table>'+
-          '<div style="font-size:6pt;color:#777;margin-top:2px;">5=Excellent 4=Good 3=Fair 2=Poor 1=Unsatisfactory</div>'+
+          '<div style="font-size:7pt;color:#777;margin-top:2px;">5=Excellent 4=Good 3=Fair 2=Poor 1=Unsatisfactory</div>'+
         '</div>'+
 
       '</div>'+
 
       // ── ACTIVITIES + CONDUCT + REMARKS ──
-      '<table style="width:100%;border-collapse:collapse;font-size:8pt;margin-bottom:6px;border:1px solid #ccc;">'+
+      '<table style="width:100%;border-collapse:collapse;font-size:9pt;margin-bottom:6px;border:1px solid #ccc;">'+
         '<tr style="background:#f5f5f5;">'+
           '<td style="padding:4px 8px;font-weight:700;border:1px solid #ccc;width:15%;">Activities</td>'+
           '<td style="padding:4px 8px;border:1px solid #ccc;width:35%;">'+(ctActivities||'&mdash;')+'</td>'+
@@ -1016,7 +1015,7 @@ function generateCards(){
       '</table>'+
 
       // ── NEXT TERM + SIGNATURES ──
-      '<div style="display:flex;align-items:center;justify-content:space-between;border:1px solid #ccc;padding:4px 10px;font-size:8pt;margin-bottom:6px;background:#f9f9f9;">'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;border:1px solid #ccc;padding:4px 10px;font-size:9pt;margin-bottom:6px;background:#f9f9f9;">'+
         '<div><b>Next Term Begins:</b> '+nextTerm+'</div>'+
         '<div><b>Session:</b> '+sess+'</div>'+
         '<div><b>No. in Class:</b> '+currentStudents.length+'</div>'+
@@ -1026,34 +1025,34 @@ function generateCards(){
         var ctSig=getSignature('ct',cls,term)||{};
         var hodSig=getSignature('hod',cls,term)||{};
         var prinSig=getSignature(isHM?'hm':'principal',cls,term)||{};
-        return '<table style="width:100%;border-collapse:collapse;font-size:8pt;border:1px solid #ccc;">'+
+        return '<table style="width:100%;border-collapse:collapse;font-size:9pt;border:1px solid #ccc;">'+
           '<tr>'+
             '<td style="padding:4px 10px;border-right:1px solid #ccc;text-align:center;width:33%;">'+
               (ctSig&&ctSig.img?'<img src="'+ctSig.img+'" style="max-width:140px;max-height:45px;display:block;margin:0 auto 4px;"/>':
-               ctSig&&ctSig.name?'<div style="font-weight:700;font-size:8pt;font-family:Georgia,serif;margin-bottom:4px;font-style:italic;">'+ctSig.name+'</div>':
+               ctSig&&ctSig.name?'<div style="font-weight:700;font-size:9pt;font-family:Georgia,serif;margin-bottom:4px;font-style:italic;">'+ctSig.name+'</div>':
                '<div style="height:45px;"></div>')+
-              '<div style="border-top:1px solid #999;padding-top:3px;font-size:7pt;">Class Teacher&#39;s Signature &amp; Date</div>'+
-              (ctSig&&ctSig.date?'<div style="font-size:7pt;color:#555;">'+ctSig.date+'</div>':'')+
+              '<div style="border-top:1px solid #999;padding-top:3px;font-size:8pt;">Class Teacher&#39;s Signature &amp; Date</div>'+
+              (ctSig&&ctSig.date?'<div style="font-size:8pt;color:#555;">'+ctSig.date+'</div>':'')+
             '</td>'+
             '<td style="padding:4px 10px;border-right:1px solid #ccc;text-align:center;width:33%;">'+
               (hodSig&&hodSig.img?'<img src="'+hodSig.img+'" style="max-width:140px;max-height:45px;display:block;margin:0 auto 4px;"/>':
-               hodSig&&hodSig.name?'<div style="font-weight:700;font-size:8pt;font-family:Georgia,serif;margin-bottom:4px;font-style:italic;">'+hodSig.name+'</div>':
+               hodSig&&hodSig.name?'<div style="font-weight:700;font-size:9pt;font-family:Georgia,serif;margin-bottom:4px;font-style:italic;">'+hodSig.name+'</div>':
                '<div style="height:45px;"></div>')+
-              '<div style="border-top:1px solid #999;padding-top:3px;font-size:7pt;">HOD&#39;s Signature &amp; Date</div>'+
-              (hodSig&&hodSig.date?'<div style="font-size:7pt;color:#555;">'+hodSig.date+'</div>':'')+
+              '<div style="border-top:1px solid #999;padding-top:3px;font-size:8pt;">HOD&#39;s Signature &amp; Date</div>'+
+              (hodSig&&hodSig.date?'<div style="font-size:8pt;color:#555;">'+hodSig.date+'</div>':'')+
             '</td>'+
             '<td style="padding:4px 10px;text-align:center;width:34%;">'+
               (prinSig&&prinSig.img?'<img src="'+prinSig.img+'" style="max-width:140px;max-height:45px;display:block;margin:0 auto 4px;"/>':
-               prinSig&&prinSig.name?'<div style="font-weight:700;font-size:8pt;font-family:Georgia,serif;margin-bottom:4px;font-style:italic;">'+prinSig.name+'</div>':
+               prinSig&&prinSig.name?'<div style="font-weight:700;font-size:9pt;font-family:Georgia,serif;margin-bottom:4px;font-style:italic;">'+prinSig.name+'</div>':
                '<div style="height:45px;"></div>')+
-              '<div style="border-top:1px solid #999;padding-top:3px;font-size:7pt;">'+(isHM?'Headmaster/Headmistress Signature &amp; Date':'Principal&#39;s Signature &amp; Date')+'</div>'+
-              (prinSig&&prinSig.date?'<div style="font-size:7pt;color:#555;">'+prinSig.date+'</div>':'')+
+              '<div style="border-top:1px solid #999;padding-top:3px;font-size:8pt;">'+(isHM?'Headmaster/Headmistress Signature &amp; Date':'Principal&#39;s Signature &amp; Date')+'</div>'+
+              (prinSig&&prinSig.date?'<div style="font-size:8pt;color:#555;">'+prinSig.date+'</div>':'')+
             '</td>'+
           '</tr>'+
         '</table>';
       })()+
 
-      '<div style="text-align:center;font-size:6.5pt;color:#aaa;margin-top:5px;border-top:1px solid #eee;padding-top:3px;">'+
+      '<div style="text-align:center;font-size:7.5pt;color:#aaa;margin-top:5px;border-top:1px solid #eee;padding-top:3px;">'+
         SCHOOL.name+' | Powered by RSMS &mdash; Rehoteq Technologies'+
       '</div>';
     output.appendChild(card);
