@@ -1349,6 +1349,25 @@ var RSMS_FB = (function(){
     if(_sid) _write('schools/'+_sid+'/ct_remarks', data);
   }
 
+  // The result pipeline (CT -> HOD -> VP/Principal) must never die silently:
+  // a forward the teacher saw as "sent" but that never reached the database
+  // is worse than no forward. Same contract as saveCTRemarks: queue when the
+  // connection is down, surface failures through the outbox. Returns
+  // 'sent' (the write went out through the live connection) or 'queued'
+  // (held on the device until it connects), so the caller can toast honestly.
+  function saveResultPipeline(data){
+    if(!data||typeof data!=='object') data={};
+    _lsSet('result_pipeline', data);
+    var state='sent';
+    if(_sid){
+      state = (_ready && _db) ? 'sent' : 'queued';
+      _write('schools/'+_sid+'/result_pipeline', data);
+    }else{
+      state='queued';
+    }
+    return state;
+  }
+
   function saveFeeSchedule(data){
     _lsSet('fee_schedule', data);
     if(_sid) _write('schools/'+_sid+'/fee_schedule', data);
@@ -1652,6 +1671,7 @@ var RSMS_FB = (function(){
     saveAssessment:   saveAssessment,
     saveSchoolProfile: saveSchoolProfile,
     saveCTRemarks:    saveCTRemarks,
+    saveResultPipeline: saveResultPipeline,
     saveFeeSchedule:  saveFeeSchedule,
     saveStreamConfig: saveStreamConfig,
     saveBroadcasts:   saveBroadcasts,
