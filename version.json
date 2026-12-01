@@ -1,5 +1,5 @@
 {
-  "version": "3.3.35",
-  "built": "2026-12-01T12:24:59+01:00",
-  "note": "Re-sync finds-it release. (1) The device scan now accepts every storage shape scores were ever saved under: this school's id, the legacy no-id shape, and any other id segment; only this school's and legacy shapes are pushed, a different school's id is named in the message and never pushed. (2) The class-teacher Re-sync also force-checks the open score grid, including freshly typed scores that were never saved, building proper records the same way Save does. (3) If it still finds nothing, the message now says what the device holds (checked record count, any score key names), so a zero result pinpoints itself. (4) Save Scores no longer says \"No complete score rows to save\" when the rows are simply already saved: it now says \"Scores are already saved on this device\"."
+  "version": "3.3.36",
+  "built": "2026-12-01T12:36:34+01:00",
+  "note": "Re-sync self-collect release. The class-teacher Re-sync no longer depends on the database-side scan or on the grid being open: it now collects its own candidates from the page, every score record stored on the device under this school's id or the legacy no-id shape (whatever build saved it), plus the open grid including freshly typed unsaved scores, and hands them to the database check, which pushes only what the cloud is missing. Score records saved under a different school's id are still never pushed. Diagnostics in a zero result are unchanged."
 }

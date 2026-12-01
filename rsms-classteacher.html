@@ -2626,34 +2626,61 @@ function autoSaveTeacherScores(){
 }
 function resyncLocalRecords(){
   if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
-  // Force-check: whatever the score grid is holding right now joins the
-  // re-sync even when the storage scan finds nothing. Saved records go in
-  // as they are; freshly typed scores that were never saved are built into
-  // proper records exactly the way Save builds them. Cloud wins: only
-  // entries the database is missing are pushed, nothing already stored is
-  // touched.
-  var extra=null;
+  // Re-sync collects its own candidates from THIS page, so it no longer
+  // depends on where the database-side scan looks or on the grid still
+  // being open:
+  //   1. every score record stored on this device under this school's id
+  //      or the legacy no-id shape, whichever build saved it,
+  //   2. the open score grid: saved records as they are, and freshly
+  //      typed scores built into proper records the way Save does.
+  // The database wins on conflicts: only entries it is missing are pushed,
+  // nothing already stored is touched, and score records saved under a
+  // DIFFERENT school's id are never pushed (they are named in the
+  // database-side result instead).
+  var pageSid='';
+  try{ pageSid=(JSON.parse(localStorage.getItem('rsms_school')||'{}')||{}).schoolId||''; }catch(e){}
+  var extra={}, any=false;
+  // 1. storage candidates
+  try{
+    for(var i=0;i<localStorage.length;i++){
+      var k=localStorage.key(i), p=k.indexOf('scores_');
+      if(p<0) continue;
+      var prefix=k.slice(0,p);
+      if(prefix!=='rsms_' && prefix!=='rsms_'+pageSid+'_') continue;
+      var fbKey=k.slice(p+7);
+      if(!fbKey || fbKey.split('_').length<3) continue;
+      var rec=null; try{ rec=JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ rec=null; }
+      if(!rec || typeof rec!=='object' || Array.isArray(rec)) continue;
+      var entries=extra[fbKey]||(extra[fbKey]={});
+      for(var ek in rec){
+        if(!Object.prototype.hasOwnProperty.call(rec,ek)) continue;
+        var v=rec[ek];
+        if(!v || typeof v!=='object' || Array.isArray(v)) continue;
+        if(!entries[ek]){ entries[ek]=v; any=true; }
+      }
+    }
+  }catch(e){}
+  // 2. grid candidates (saved + freshly typed)
   try{
     if(ctScoreActive && ctScoreRows){
-      var c=ctScoreActive, entries={}, any=false, ids=Object.keys(ctScoreRows);
+      var c=ctScoreActive;
+      var fbKey2=c.cls.replace(/\s+/g,'_')+'_'+c.term.replace(/\s+/g,'_')+'_'+c.sess.replace('/','_');
+      var entries2=extra[fbKey2]||(extra[fbKey2]={});
       var me=RSMS.user?RSMS.user():{};
-      for(var i=0;i<ids.length;i++){
-        var id=ids[i], row=ctScoreRows[id];
+      var ids=Object.keys(ctScoreRows);
+      for(var j=0;j<ids.length;j++){
+        var id=ids[j], row=ctScoreRows[id];
         if(!row) continue;
-        if(row.record){ entries[row.key]=row.record; any=true; continue; }
+        if(row.record){ if(!entries2[row.key]){ entries2[row.key]=row.record; any=true; } continue; }
         var values=ctScoreValues(id);
         if(!RSMSAssessment.hasScores(values,row.scheme)) continue;
         var errs=RSMSAssessment.validateScores(values,row.scheme,false); /* exam may come later */
         if(errs.length) continue;
-        var rec;
-        try{ rec=RSMSAssessment.createRecord({stuId:id,student:((row.student.surname||'')+' '+(row.student.firstname||'')).trim(),class:c.cls,subject:c.subj,term:c.term,session:c.sess},values,row.scheme); }
+        var rec2;
+        try{ rec2=RSMSAssessment.createRecord({stuId:id,student:((row.student.surname||'')+' '+(row.student.firstname||'')).trim(),class:c.cls,subject:c.subj,term:c.term,session:c.sess},values,row.scheme); }
         catch(e2){ continue; }
-        rec.enteredBy=me.name||'Class Teacher';rec.enteredById=me.id||'';rec.enteredByRole='teacher';rec.savedAt=new Date().toISOString();
-        entries[row.key]=rec; any=true;
-      }
-      if(any){
-        var fbKey=c.cls.replace(/\s+/g,'_')+'_'+c.term.replace(/\s+/g,'_')+'_'+c.sess.replace('/','_');
-        extra={}; extra[fbKey]=entries;
+        rec2.enteredBy=me.name||'Class Teacher';rec2.enteredById=me.id||'';rec2.enteredByRole='teacher';rec2.savedAt=new Date().toISOString();
+        if(!entries2[row.key]){ entries2[row.key]=rec2; any=true; }
       }
     }
   }catch(e){}
@@ -2668,7 +2695,7 @@ function resyncLocalRecords(){
       else extraMsg=' Checked '+diag.rsmsKeys+' record(s) on this device; none are score records.';
     }
     toast('Nothing to push: no saved score records for this school.'+extraMsg,'info');
-  }, extra);
+  }, any?extra:null);
 }
 window.addEventListener('rsms:sync-state',function(ev){
   var n=(ev&&ev.detail&&ev.detail.pending)||0;
