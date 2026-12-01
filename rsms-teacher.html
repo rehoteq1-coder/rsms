@@ -524,24 +524,41 @@ select.fi option { background: var(--card); color: var(--t1); }
 <script src="rsms-ai-units.js"></script>
 <script src="rsms-plan-guard.js"></script>
 <script>
-window.RSMS_APP_VERSION='3.3.40';
+window.RSMS_APP_VERSION='3.3.44';
 /* The portal pages do not load rsms-pwa.js, so the update banner never
-   reached signed-in teachers. Re-sync and this stamp guarantee here that
-   the device is on the current release before version-sensitive work. */
+   reached signed-in staff. This stamp + guard keep the device on the
+   current release before version-sensitive work such as Re-sync.
+
+   The stamp MUST equal the "version" in version.json. tests/version-stamp
+   .test.js fails when they drift, which is how three releases shipped with
+   pages still claiming 3.3.40.
+   A mismatch alone is NOT proof this page is stale: a page can be served
+   from a newer release while still carrying an older stamp. Reloading at
+   that forever deadlocks Re-sync - the reload returns the same page with
+   the same stamp, so recovery would never run and nothing would ever be
+   pushed. So a hard reload is attempted at most ONCE per release per
+   session; if the page comes back still disagreeing, run the work anyway
+   and report the version honestly. Recovery is add-only, so running it
+   from a version-uncertain page cannot damage anything. */
 window.rsmsEnsureCurrentApp=function(after){
+  function run(mismatch){ if(typeof after==='function') after(mismatch||null); }
   try{
     fetch('version.json?r='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(v){
       var live=(v&&v.version)||'';
-      if(live && window.RSMS_APP_VERSION && live!==window.RSMS_APP_VERSION){
-        try{ localStorage.setItem('rsms_app_version',live); }catch(e){}
-        var refresh=function(){ location.reload(); };
-        if('caches' in window){ caches.keys().then(function(ns){ Promise.all(ns.map(function(n){ return caches.delete(n); })).then(refresh,refresh); }).catch(refresh); }
-        else refresh();
-        return;
-      }
-      if(after) after();
-    }).catch(function(){ if(after) after(); });
-  }catch(e){ if(after) after(); }
+      var mine=window.RSMS_APP_VERSION||'';
+      if(!live || !mine || live===mine) return run(null);
+      // Already reloaded once for this release and the page still disagrees:
+      // reloading again cannot help, so do the work instead of looping.
+      var tried='';
+      try{ tried=sessionStorage.getItem('rsms_app_update_tried')||''; }catch(e){}
+      if(tried===live) return run({running:mine,live:live});
+      try{ sessionStorage.setItem('rsms_app_update_tried',live); }catch(e){}
+      try{ localStorage.setItem('rsms_app_version',live); }catch(e){}
+      var refresh=function(){ location.reload(); };
+      if('caches' in window){ caches.keys().then(function(ns){ Promise.all(ns.map(function(n){ return caches.delete(n); })).then(refresh,refresh); }).catch(refresh); }
+      else refresh();
+    }).catch(function(){ run(null); });   // offline: run with what we have
+  }catch(e){ run(null); }
 };
 window.rsmsShowUpdateBanner=function(){
   var b=document.getElementById('rsms-portal-update-banner');
@@ -2367,10 +2384,16 @@ function autoSaveTeacherScores(){
 function resyncLocalRecords(){
   if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
   toast('Checking this device for records not yet in the school database…','info');
-  var _go=(typeof window.rsmsEnsureCurrentApp==='function')?window.rsmsEnsureCurrentApp:function(f){ f(); };
+  var _go=(typeof window.rsmsEnsureCurrentApp==='function')?window.rsmsEnsureCurrentApp:function(f){ f(null); };
   _go(_resyncCollectPush);
 }
-function _resyncCollectPush(){
+/* Set when rsmsEnsureCurrentApp already reloaded once and the page STILL
+   reports a different release. Recovery then runs anyway (it is add-only)
+   but the toast must not claim the app is on the newest build. */
+var _resyncVersionNote='';
+function _resyncCollectPush(mismatch){
+  _resyncVersionNote='';
+  if(mismatch&&mismatch.running) _resyncVersionNote=' This page reports app v'+mismatch.running+' but the server is on v'+mismatch.live+'; it could not update itself here, so treat this result as coming from v'+mismatch.running+'.';
   if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
   toast('Checking this device for records not yet in the school database…','info');
   RSMS_FB.recoverLocalScores(function(count, err, found, diag){
@@ -2388,15 +2411,15 @@ function _resyncCollectPush(){
           ((extra&&extra.collections)||[]).forEach(function(c){
             if(c&&c.added)parts.push(c.added+' '+c.collection.replace('_',' '));
           });
-          toast('Pushed '+parts.join(', ')+' from this device to the school database.','success');
+          toast('Pushed '+parts.join(', ')+' from this device to the school database.'+_resyncVersionNote,'success');
         }else{
-          toast('Everything saved on this device is already in the school database.','info');
+          toast('Everything saved on this device is already in the school database.'+_resyncVersionNote,'info');
         }
       });
       return;
     }
-    if(count) toast('Pushed '+count+' saved record(s) from this device to the school database.','success');
-    else if(found) toast('Everything saved on this device is already in the school database.','info');
+    if(count) toast('Pushed '+count+' saved record(s) from this device to the school database.'+_resyncVersionNote,'success');
+    else if(found) toast('Everything saved on this device is already in the school database.'+_resyncVersionNote,'info');
     else{
       var extraMsg='';
       if(diag){
