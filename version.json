@@ -1,5 +1,5 @@
 {
-  "version": "3.3.44",
-  "built": "2026-12-01T19:10:00+01:00",
-  "note": "Portal version stamp: the admin, teacher and class-teacher pages were pinned at 3.3.40 while version.json moved to 3.3.43, so diagnostics reported the wrong build - and Re-sync, which updates first and then works, reloaded the page on every tap and never ran recovery. The stamp now tracks the release, the update check is attempted once per release per session so it can no longer loop, and a page that cannot update itself says so in the result toast. tests/version-stamp.test.js fails if the stamp, version.json and the service worker cache name ever drift apart again."
+  "version": "3.3.45",
+  "built": "2026-12-01T20:10:00+01:00",
+  "note": "Version badge: the landing page always shows the exact build it is running in its bottom corner, and flags a mismatch with the live release (stale cached pages announce themselves instead of silently failing)."
 }

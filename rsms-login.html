@@ -587,6 +587,10 @@ body{background:var(--bg);min-height:100vh;font-family:var(--sans);}
 .staff-login-btn:disabled{opacity:.6;cursor:wait;}
 .staff-login-note{min-height:17px;color:var(--t4);font-size:.69rem;text-align:center;margin:9px 0 0;}
 
+/* version badge: always visible, names the exact build this page runs */
+.version-badge{position:fixed;bottom:6px;right:12px;font-size:.68rem;color:rgba(255,255,255,.42);z-index:20;font-weight:600;pointer-events:none;}
+.version-badge.stale{color:#f5c04a;pointer-events:auto;}
+
 @media(max-width:640px){
   .app{flex-direction:column;}
   .left-panel{width:100%;min-height:auto;padding:24px 20px 20px;}
@@ -1999,6 +2003,23 @@ function hideLoadingState(){
 }
 
 </script>
-<script src="rsms-pw-toggle.js" defer></script>
+<div id="rsms-version-badge" class="version-badge"></div>
+<script>
+/* Version badge: the landing page always names the exact build it is
+   running, and flags a mismatch with the live release instead of hiding
+   it. A stale cached page announces itself next to the Update banner. */
+window.RSMS_APP_VERSION='3.3.45';
+(function(){
+  var el=document.getElementById('rsms-version-badge');
+  var local=window.RSMS_APP_VERSION||'';
+  function show(t,stale){el.textContent=t;el.classList.toggle('stale',!!stale);}
+  if(local)show('v'+local);
+  fetch('version.json?r='+Date.now()).then(function(r){return r.json();}).then(function(j){
+    var live=j&&j.version?j.version:'';
+    if(live&&local&&live!==local)show('v'+local+' here \u2022 live v'+live,true);
+    else if(live&&!local)show('v'+live);
+  }).catch(function(){/* offline: keep the local stamp */});
+})();
+</script>
 </body>
 </html>

@@ -177,3 +177,14 @@ test('class-teacher Re-sync also survives a stale stamp', async () => {
       'class-teacher must report the version it actually ran; got: ' + said);
   } finally { p.close(); }
 });
+
+/* ── 7. The landing page always names its build ────────────────────────── */
+
+test('the landing page stamps its release and shows a version badge', () => {
+  const live = liveVersion();
+  assert.equal(stampOf('rsms-login.html'), live,
+    'rsms-login.html must stamp version.json release so the badge reports the true build');
+  const html = read('rsms-login.html');
+  assert.ok(html.includes('id="rsms-version-badge"'),
+    'rsms-login.html must carry a visible version badge');
+});
