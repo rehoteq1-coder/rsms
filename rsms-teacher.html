@@ -2446,7 +2446,16 @@ function saveTeacherScores(opts){
     });
   }catch(e){ if(!silent)toast('Could not save scores. '+(e.message||'Please try again.'),'error');return false; }
   scoreDrafts={};
-  if(!silent)toast('Scores saved for '+ids.length+' subject selection(s).','success');
+  /* A save that only reached this device must never be announced as saved.
+     The pending count comes from the durable outbox, which now also holds
+     writes made before the database connection existed. */
+  var waiting=0;
+  try{ waiting=(typeof RSMS_FB!=='undefined' && RSMS_FB.syncPending)?RSMS_FB.syncPending():0; }catch(eW){ waiting=0; }
+  if(waiting>0){
+    if(!silent)toast('Scores saved on this device ('+waiting+' record'+(waiting===1?'':'s')+' waiting to reach the school database). They will be sent automatically.','info');
+  } else {
+    if(!silent)toast('Scores saved for '+ids.length+' subject selection(s).','success');
+  }
   updateScoreSubjectProgress();
   return true;
 }

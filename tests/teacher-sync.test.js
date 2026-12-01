@@ -21,7 +21,7 @@
 
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {loadPortal,fakeFirebase,flush}=require('./portal-harness');
+const {loadPortal,fakeFirebase,flush,setInput}=require('./portal-harness');
 
 const SID='REH-TEST';
 const CLASS='JSS 1',TERM='First Term',SESS='2025/2026';
@@ -148,5 +148,106 @@ test('class-teacher sync: Mark Register and workflow submissions reach the schoo
     assert.ok(fb.writes.some(w=>w.path==='schools/'+SID+'/wf_notes'),'workflow collection pushed');
     assert.equal(fb.state.schools[SID].wf_notes[0].status,'submitted','waiting for HOD review');
     assert.deepEqual(p.errors,[]);
+  }finally{ p.close(); }
+});
+
+/* ── Scores ────────────────────────────────────────────────────────────
+   Reported again: "why is the data of scores never get to the database".
+   Three separate causes, each covered below. */
+
+function scoreContext(p){
+  const w=p.window, CLASS='JSS 1';
+  const c=w.document.getElementById('sc-class');
+  if(!Array.from(c.options).some(o=>o.value===CLASS)){
+    const o=w.document.createElement('option');o.value=CLASS;o.textContent=CLASS;c.appendChild(o);
+  }
+  c.value=CLASS;
+  const sel=w.document.getElementById('sc-subject');
+  sel.innerHTML='<option value="">Select</option><option>Mathematics</option>';
+  sel.value='Mathematics';
+  w.document.getElementById('sc-term').value=TERM;
+  w.document.getElementById('sc-session').value=SESS;
+  w.loadScoreTable();
+}
+
+test('scores: a save reaches schools/<sid>/score_entries on a healthy connection', async ()=>{
+  const {school,students,local,session}=fixture();
+  const fb=fakeFirebase({schools:{[SID]:{info:Object.assign({},school,{assessment:{tests:2,ca1:20,ca2:20,ca3:0,exam:60}}),students}}});
+  const p=openTeacher(fb,local,session);
+  try{
+    scoreContext(p);
+    setInput(p.window,'ca1_s1','8');setInput(p.window,'ca2_s1','9');setInput(p.window,'exam_s1','55');
+    p.window.saveTeacherScores();
+    await flush(120);
+    const entries=fb.state.schools[SID].score_entries;
+    assert.ok(entries,'score_entries node written');
+    const key=Object.keys(entries)[0];
+    assert.equal(key,'JSS_1_First_Term_2025_2026','the Firebase key the other portals read');
+    assert.equal(entries[key].s1_Mathematics.total,72);
+    assert.deepEqual(p.errors,[]);
+  }finally{ p.close(); }
+});
+
+test('scores: when the database is not connected the save is queued AND reported, never silently lost', async ()=>{
+  const {school,students,local,session}=fixture();
+  /* A Firebase namespace that is present but not initialised reproduces the
+     real "not ready" window: SDK still loading, App Check pending, or a
+     connection that dropped. */
+  const p=loadPortal('rsms-teacher.html',{firebase:{apps:[],initializeApp(){},database(){throw new Error('not ready');},auth(){return{};}},
+    localStorage:local,sessionStorage:session});
+  const errors=[];
+  try{
+    /* The school has to be selected before any cloud path is attempted. */
+    p.window.RSMS_FB.setSchoolId(SID);
+    p.window.addEventListener('rsms:write-error',e=>errors.push((e.detail&&e.detail.message)||'error'));
+    p.window.RSMS_FB.saveScores('JSS 1',TERM,SESS,{s1_Mathematics:{total:50}});
+    await flush(120);
+    const outbox=JSON.parse(p.window.localStorage.getItem('rsms_outbox')||'[]');
+    assert.equal(outbox.length,1,'the save is held in the durable outbox');
+    assert.match(outbox[0].path,/score_entries/);
+    assert.equal(p.window.RSMS_FB.syncPending(),1,'the sync chip can count it');
+    assert.ok(errors.length>0,'the page is told the save is pending, not that it succeeded');
+  }finally{ p.close(); }
+});
+
+test('scores: a save that only reached the device is not announced as saved', async ()=>{
+  const {school,students,local,session}=fixture();
+  const p=loadPortal('rsms-teacher.html',{firebase:{apps:[],initializeApp(){},database(){throw new Error('not ready');},auth(){return{};}},
+    localStorage:local,sessionStorage:session});
+  try{
+    p.window.RSMS_FB.setSchoolId(SID);
+    scoreContext(p);
+    setInput(p.window,'ca1_s1','8');setInput(p.window,'ca2_s1','9');setInput(p.window,'exam_s1','55');
+    p.window.saveTeacherScores();
+    await flush(120);
+    const toast=p.document.getElementById('rsms-toast').textContent;
+    assert.match(toast,/on this device/,'the teacher is told the scores are pending');
+    assert.doesNotMatch(toast,/^Scores saved for/,'it is not announced as saved to the database');
+  }finally{ p.close(); }
+});
+
+test('scores: LAN mode posts score_entries to the appliance server', async ()=>{
+  const {school,students,local,session}=fixture();
+  const p=openTeacher(fakeFirebase({}),local,session);
+  const posted=[];
+  try{
+    p.window.fetch=(url,opts)=>{
+      const body=opts&&opts.body?JSON.parse(opts.body):{};
+      if(String(url).indexOf('/api/school/collections')===0){
+        posted.push({collection:String(url).split('/').pop(),body:body});
+      }
+      return Promise.resolve({ok:true,status:200,json:()=>Promise.resolve({ok:true,collections:{}})});
+    };
+    p.window.RSMS_LOCAL={mode:'lan',schoolId:SID};
+    p.window.eval(require('node:fs').readFileSync(require('node:path').join(__dirname,'..','offline','rsms-local-adapter.js'),'utf8'));
+    await flush(120);
+    scoreContext(p);
+    setInput(p.window,'ca1_s1','8');setInput(p.window,'ca2_s1','9');setInput(p.window,'exam_s1','55');
+    p.window.saveTeacherScores();
+    await flush(200);
+    const hit=posted.filter(function(x){ return x.collection==='score_entries'; });
+    assert.equal(hit.length,1,'scores are posted to the appliance, not only localStorage');
+    assert.equal(hit[0].body.rows.key,'JSS_1_First_Term_2025_2026','carries the cloud-key shape');
+    assert.equal(hit[0].body.rows.rows.s1_Mathematics.total,72);
   }finally{ p.close(); }
 });

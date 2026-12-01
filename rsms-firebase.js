@@ -1020,7 +1020,19 @@ var RSMS_FB = (function(){
     // LAN mode: the offline server is the writer; Firebase writes are
     // disabled so the same logical write cannot land in both stores.
     if(typeof window!=='undefined' && window.RSMS_LOCAL && window.RSMS_LOCAL.mode==='lan') return;
-    if(!_ready||!_db){ if(RSMSAutoSync) RSMSAutoSync.push(path, data); return; }
+    if(!_ready||!_db){
+      /* The Firebase SDK is not up yet (or never loaded). The write must
+         still be recorded, otherwise a teacher sees "Scores saved" and the
+         data exists nowhere: no cloud write, no outbox entry, no warning.
+         Queue it and tell the page the save is pending. */
+      var notReady = new Error('The database connection is not ready: this save is held on the device and will be sent when it connects.');
+      if(RSMSAutoSync) RSMSAutoSync.push(path, data);
+      /* Report directly rather than through the outbox's onWriteError hook:
+         that hook is only wired inside init(), which has not run when the
+         SDK is still loading — the exact case this branch exists for. */
+      _surfaceWriteError(path, notReady);
+      return;
+    }
     try{
       _db.ref(path).set(data).then(function(){
         if(RSMSAutoSync) RSMSAutoSync.remove(path);

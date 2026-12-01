@@ -65,6 +65,20 @@
         localStorage.setItem('rsms_school', JSON.stringify({schoolId: SCHOOL_ID}));
       }
       Object.keys(data.collections).forEach(function (key) {
+        /* score_entries is stored on the appliance as one row per
+           "<cls>_<term>_<session>" key. The portals read them as
+           rsms_scores_<key> / rsms_<sid>_scores_<key>, never as a plain
+           collection array, so rebuild that shape on the way back. */
+        if (key === 'score_entries') {
+          (data.collections[key] || []).forEach(function (row) {
+            if (!row || !row.key || !row.rows) return;
+            try {
+              localStorage.setItem('rsms_scores_' + row.key, JSON.stringify(row.rows));
+            } catch (e) {}
+            lsSet('scores_' + row.key, row.rows);
+          });
+          return;
+        }
         lsSet(key, data.collections[key]);
       });
       log('seeded', Object.keys(data.collections).length, 'collections from LAN server');
@@ -188,6 +202,25 @@
     wrapNamed('saveClockLogs', 'clock_logs');
     wrapNamed('saveAssignments', 'assignments');
     wrapNamed('saveAttendance', 'attendance', true);
+    /* saveScores(cls, term, sess, data) writes a single score_entries child
+       keyed like the Firebase path: "<cls>_<term>_<session>". Without this
+       wrap the teacher portal reported "Scores saved" and posted nothing, so
+       scores never reached the appliance database. The LAN server keeps
+       score_entries as rows, so the payload carries the same keyed map the
+       cloud node holds. */
+    if (typeof fb.saveScores === 'function') {
+      var originalScores = fb.saveScores;
+      fb.saveScores = function (cls, term, sess, data) {
+        var result = originalScores.apply(fb, arguments);
+        if (result !== false) {
+          var key = String(cls).replace(/\s+/g, '_') + '_' +
+                    String(term).replace(/\s+/g, '_') + '_' +
+                    String(sess).replace('/', '_');
+          postCollection('score_entries', {key: key, rows: data});
+        }
+        return result;
+      };
+    }
     wrapNamed('saveFeeSchedule', 'fee_schedule');
     wrapNamed('saveStreamConfig', 'stream_config');
     wrapNamed('saveCTRemarks', 'ct_remarks');

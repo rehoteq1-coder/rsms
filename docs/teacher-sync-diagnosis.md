@@ -107,3 +107,77 @@ New tests: `tests/teacher-sync.test.js` (6 tests) and the LAN attendance case in
    On a device that holds unsynced attendance, re-saving the register, or
    re-submitting the workflow document, now pushes it. Assignments written by
    the broken build are readable again and are pushed on the next save.
+
+---
+
+# Second report: scores specifically
+
+Reported: **"why is the data of scores never get to the database."**
+
+Scores were checked in the first pass and the *cloud* path worked — which is
+why they were left alone. That check was too narrow. There are three further
+defects, all score-specific.
+
+## 6. LAN mode reported "Scores saved" and posted nothing
+
+The adapter wrapped `saveStudents`, `saveStaff`, `saveAttendance`,
+`saveAssignments` … but never `saveScores`. In LAN mode `_write()` returns
+early by design (the appliance is the writer), so the only path left was the
+adapter's wrap — and there wasn't one.
+
+Result on an offline appliance: `saveTeacherScores()` returned `true`, the
+"✅ Scores saved" toast appeared, and the appliance database received **no
+`score_entries` write at all**. Confirmed by asserting on the posts.
+
+**Fix:** the adapter now wraps `saveScores(cls, term, sess, data)` and posts
+the `score_entries` row the appliance stores, using the same
+`<cls>_<term>_<session>` key the cloud node uses. `seedFromServer` rebuilds
+those rows into the `rsms_scores_<key>` / `rsms_<sid>_scores_<key>` shape the
+portals read, so the round-trip no longer writes an envelope over the scores.
+
+## 7. A save made before the connection exists vanished completely
+
+`_write()` had this:
+
+```js
+if(!_ready||!_db){ if(RSMSAutoSync) RSMSAutoSync.push(path, data); return; }
+```
+
+The queueing is right, but nothing told the page. Worse, this is the state
+during page load and whenever the Firebase SDK is slow or blocked. The
+teacher got "Scores saved" and the record existed in **no** durable place:
+no cloud write, no visible queue, no warning, no banner.
+
+**Fix:** the not-ready branch now queues the write *and* surfaces it through
+`_surfaceWriteError` — deliberately not through the outbox's `onWriteError`
+hook, because that hook is only wired inside `init()`, which by definition has
+not run in this branch.
+
+## 8. "Scores saved" was printed even when the save was only local
+
+`saveTeacherScores()` always toasted "Scores saved for N subject selection(s)"
+after the write loop, regardless of whether anything reached the database.
+
+**Fix:** it now reads `RSMS_FB.syncPending()` and, when records are waiting,
+says they are saved **on this device** and will be sent automatically.
+
+## Why the first pass missed it
+
+The first pass asserted on `fakeFirebase` with a *healthy* cloud double. Scores
+do reach the database in that exact case, so the test passed and the code was
+cleared. The failures live in the states around it — offline appliance, SDK
+not yet loaded, denied write — which is where teachers actually work.
+
+New tests assert on those states, not the happy path alone:
+`tests/teacher-sync.test.js` tests 7–10.
+
+## Still open (worth deciding, not silently changed)
+
+The unauthenticated PIN fallback in `rsms-login.html` (`legacyCheckPIN` when
+`verifyGatewayPin` is missing or unreachable) starts a session the database
+rules reject: `schools/<sid>` requires `auth != null`. In that session a
+teacher can enter and "save" scores all day and the cloud refuses every write.
+Those writes now queue and the UI is honest about it, but the underlying
+mismatch remains: **a session that cannot write should not be presented as a
+successful sign-in.** Options are to make the fallback read-only, or to require
+the secure session before score entry opens. That is a product decision.

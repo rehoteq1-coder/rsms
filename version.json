@@ -1,5 +1,5 @@
 {
-  "version": "3.3.41",
-  "built": "2026-12-01T16:30:00+01:00",
-  "note": "Teacher sync: Mark Register, lesson plans/notes/exams and assignments now reach the school database. Attendance was saved only on the teacher's device, workflow submissions never appeared in the HOD/VP queues, and assignments were stored double-encoded so the list failed to render."
+  "version": "3.3.42",
+  "built": "2026-12-01T17:05:00+01:00",
+  "note": "Scores: LAN mode reported 'Scores saved' and never posted to the appliance, writes made before the database connected vanished with no queue or warning, and the toast claimed success for local-only saves. Scores now reach the database in every mode, and pending saves say so."
 }
