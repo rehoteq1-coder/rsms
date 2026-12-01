@@ -750,8 +750,19 @@ function initCarousel(slides,trackId,dotsId){
 
 // ── WORKFLOW ENGINE ────────────────────────────────────
 var WF={
-  getAll:function(t){return JSON.parse(localStorage.getItem('rsms_wf_'+t)||'[]');},
-  saveAll:function(t,d){localStorage.setItem('rsms_wf_'+t,JSON.stringify(d));},
+  getAll:function(t){var id=_sid();return JSON.parse((id?localStorage.getItem('rsms_'+id+'_wf_'+t):null)||localStorage.getItem('rsms_wf_'+t)||'[]');},
+  saveAll:function(t,d){
+    /* A submission that only reaches this device's localStorage never
+       appears in the HOD/VP pending queues, which read
+       schools/<sid>/wf_<type>. */
+    var id=_sid(), json=JSON.stringify(d);
+    localStorage.setItem('rsms_wf_'+t,json);
+    if(id) localStorage.setItem('rsms_'+id+'_wf_'+t,json);
+    try{
+      if(typeof RSMS_FB!=='undefined' && typeof RSMS_FB.saveCollection==='function') RSMS_FB.saveCollection('wf_'+t, d);
+      else if(typeof firebase!=='undefined' && id) firebase.database().ref('schools/'+id+'/wf_'+t).set(d);
+    }catch(e){ try{ console.warn('RSMS: wf_'+t+' was not sent to the school database:', e.message); }catch(_e){} }
+  },
   badge:function(status){
     var map={draft:'bg-gray',submitted:'bg-teal',hod_reviewed:'bg-gold',vp_approved:'bg-green',returned:'bg-red'};
     var lbl={draft:'Draft',submitted:'Submitted',hod_reviewed:'HOD OK',vp_approved:'VP Approved ✅',returned:'Returned ↩'};
@@ -1725,9 +1736,26 @@ function renderMyWorkflow(){
 }
 
 // ── ASSIGNMENTS ──
+function _assignmentsRead(){
+  /* Tolerate the legacy double-encoded value an older build wrote
+     (JSON.stringify passed into _set, which stringifies again). */
+  var raw=localStorage.getItem(_key('assignments'))||rsmsCacheGetRaw('assignments');
+  var list=null;
+  try{ list=JSON.parse(raw||'[]'); }catch(e){ list=null; }
+  if(typeof list==='string'){ try{ list=JSON.parse(list); }catch(e){ list=null; } }
+  return Array.isArray(list)?list.filter(Boolean):[];
+}
+function _assignmentsWrite(list){
+  var data=Array.isArray(list)?list.filter(Boolean):[];
+  _set('assignments', data);
+  if(typeof RSMS_FB!=='undefined' && typeof RSMS_FB.saveAssignments==='function'){
+    try{ RSMS_FB.saveAssignments(data); }
+    catch(e){ try{ console.warn('RSMS: assignments were not sent to the school database:', e.message); }catch(_e){} }
+  }
+}
 function renderAssignments(){
   var el = document.getElementById('assign-list'); if(!el)return;
-  var assigns = JSON.parse(localStorage.getItem(_key('assignments'))||rsmsCacheGetRaw('assignments')||'[]');
+  var assigns = _assignmentsRead();
   var mine = assigns.filter(function(a){return a.by===ME.name||a.cls===MY_CLASS;});
   if(!mine.length){el.innerHTML='<div class="empty-state">No assignments created yet</div>';return;}
   el.innerHTML='';
@@ -1748,14 +1776,14 @@ function createAssignment(){
   var content = (document.getElementById('asgn-content').value||'').trim();
   var due = document.getElementById('asgn-due').value;
   if(!title||!subject||!content){toast('Fill title, subject and content','error');return;}
-  var assigns = JSON.parse(localStorage.getItem(_key('assignments'))||rsmsCacheGetRaw('assignments')||'[]');
+  var assigns = _assignmentsRead();
   assigns.push({
     id:'asgn'+Date.now(), title:title, subject:subject, content:content,
     cls:document.getElementById('asgn-class').value||MY_CLASS,
     dueDate:due, by:ME.name||'Teacher',
     createdAt:new Date().toISOString(), term:RSMS.school().term, session:RSMS.school().session
   });
-  _set('assignments', JSON.stringify(assigns));
+  _assignmentsWrite(assigns);
   closeModal('m-add-assignment');
   renderAssignments();
   toast('Assignment created and sent to students','success');
@@ -1781,6 +1809,12 @@ var ATT = {
     var absent  = Object.values(data).filter(function(s){return s.status==='absent';}).length;
     all[today][cls] = {present:present, absent:absent};
     localStorage.setItem('rsms_attendance', JSON.stringify(all));
+    /* Mark Register used to stop at this device: the register reached
+       localStorage and nowhere else, so the school database never saw it. */
+    if(typeof RSMS_FB!=='undefined' && typeof RSMS_FB.saveAttendance==='function'){
+      try{ RSMS_FB.saveAttendance(cls, today, data); }
+      catch(e){ try{ console.warn('RSMS: attendance was not sent to the school database:', e.message); }catch(_e){} }
+    }
   },
   markStudent: function(stuId, status, cls){
     var data = ATT.load(cls);
@@ -2564,8 +2598,18 @@ function saveTeacherRatings(){
   Object.keys(updates).forEach(function(sid){ store[sid]=Object.assign({},store[sid]||{},updates[sid]); });
   eyRatingsWrite(store);
   var fsid=_eySchoolId();
+  /* Route through the data layer so the LAN appliance never dual-writes
+     and so a failed send is visible instead of being swallowed. */
   if(fsid&&typeof firebase!=='undefined'&&firebase.database()){
-    try{ Object.keys(updates).forEach(function(sid){ firebase.database().ref('schools/'+fsid+'/progress_ratings/'+sid).update(updates[sid]); }); }catch(e){}
+    try{
+      if(typeof RSMS_FB!=='undefined' && typeof RSMS_FB.saveCollection==='function'){
+        RSMS_FB.saveCollection('progress_ratings', store);
+      } else {
+        Object.keys(updates).forEach(function(sid){ firebase.database().ref('schools/'+fsid+'/progress_ratings/'+sid).update(updates[sid]); });
+      }
+    }catch(e){
+      try{ console.warn('RSMS: progress ratings were not sent to the school database:', e.message); }catch(_e){}
+    }
   }
   eyRatingsDirty=false;
   toast('Developmental ratings saved for '+n+' student'+(n===1?'':'s'),'success');
@@ -2661,6 +2705,18 @@ function autoSaveTeacherScores(){
     else{el.textContent='Auto-saved '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});setTimeout(function(){if(el.textContent.indexOf('Auto-saved')===0)el.style.display='none';},4000);}
   }
 }
+function _ctResyncNothing(diag){
+  var extraMsg='';
+  if(diag){
+    if(diag.otherSid && diag.otherSid.length) extraMsg=' Found score records saved under a different school ID: '+diag.otherSid.join(', ')+'.';
+    else if(diag.scoreKeys && diag.scoreKeys.length) extraMsg=' Score records on this device: '+diag.scoreKeys.join(', ')+' (empty or unreadable).';
+    else extraMsg=' Checked '+diag.rsmsKeys+' record(s) on this device; none are score records.';
+  }
+  var stampTxt=(window.RSMS_APP_VERSION||'unknown');
+  var sidNow=''; try{ sidNow=(JSON.parse(localStorage.getItem('rsms_school')||'{}')||{}).schoolId||''; }catch(e){}
+  var keysTxt=(typeof seenScoreKeys!=='undefined'&&seenScoreKeys.length)?(' Score keys found in storage: '+seenScoreKeys.slice(0,4).join(', ')+(seenScoreKeys.length>4?' (+'+(seenScoreKeys.length-4)+' more)':'')):' No score-named keys found in storage.';
+  toast('Nothing to push. Running app v'+stampTxt+'; this device school ID: '+(sidNow||'NOT SET')+'.'+keysTxt+extraMsg,'info');
+}
 function resyncLocalRecords(){
   if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
   // Re-sync first confirms this device is on the current release: a portal
@@ -2735,17 +2791,30 @@ function _resyncCollectPush(){
   }catch(e){}
   RSMS_FB.recoverLocalScores(function(count, err, found, diag){
     if(err){ toast(err+((diag&&diag.unreachable)?'. Check your internet and try Re-sync again.':''),'error'); return; }
+    /* Scores were the only collection Re-sync recovered. Attendance,
+       assignments, lesson plans/notes/exams and remarks saved by earlier
+       builds are still stranded on this device, so push those too. */
+    if(typeof RSMS_FB.recoverStrandedData==='function' && (count||found||!err)){
+      RSMS_FB.recoverStrandedData(function(extra){
+        if(extra&&extra.lan){ toast(extra.message||'This device saves straight to the school appliance.','info'); return; }
+        var total=count+((extra&&extra.total)||0);
+        if(total){
+          var parts=[];
+          if(count)parts.push(count+' score record(s)');
+          ((extra&&extra.collections)||[]).forEach(function(c){
+            if(c&&c.added)parts.push(c.added+' '+c.collection.replace('_',' '));
+          });
+          toast('Pushed '+parts.join(', ')+' from this device to the school database.','success');
+          return;
+        }
+        if(found){ toast('Everything saved on this device is already in the school database.','info'); return; }
+        _ctResyncNothing(diag);
+      });
+      return;
+    }
     if(count){ toast('Pushed '+count+' saved record(s) from this device to the school database.','success'); return; }
     if(found){ toast('Everything saved on this device is already in the school database.','info'); return; }
-    var extraMsg='';
-    if(diag){
-      if(diag.otherSid && diag.otherSid.length) extraMsg=' Found score records saved under a different school ID: '+diag.otherSid.join(', ')+'.';
-      else if(diag.scoreKeys && diag.scoreKeys.length) extraMsg=' Score records on this device: '+diag.scoreKeys.join(', ')+' (empty or unreadable).';
-      else extraMsg=' Checked '+diag.rsmsKeys+' record(s) on this device; none are score records.';
-    }
-    var stampTxt=(window.RSMS_APP_VERSION||'unknown');
-    var keysTxt=seenScoreKeys.length?(' Score keys found in storage: '+seenScoreKeys.slice(0,4).join(', ')+(seenScoreKeys.length>4?' (+'+(seenScoreKeys.length-4)+' more)':'')):' No score-named keys found in storage.';
-    toast('Nothing to push. Running app v'+stampTxt+'; this device school ID: '+(pageSid||'NOT SET')+'.'+keysTxt+extraMsg,'info');
+    _ctResyncNothing(diag);
   }, any?extra:null);
 }
 window.addEventListener('rsms:sync-state',function(ev){

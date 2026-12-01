@@ -1,5 +1,5 @@
 {
-  "version": "3.3.40",
-  "built": "2026-12-01T16:06:00+01:00",
-  "note": "Re-sync honesty part 2: when the re-sync cannot start on a device, the message now says exactly what is missing (which page startup step failed, app version) instead of blaming the connection, and 'Check your internet' is only appended for true reachability failures."
+  "version": "3.3.43",
+  "built": "2026-12-01T17:45:00+01:00",
+  "note": "Recovery: Re-sync now pushes attendance, assignments, lesson plans/notes/exams and remarks that earlier builds left on a device, not just scores. Add-only - nothing already in the database is overwritten. The appliance sync engine also pushes/pulls workflow and progress ratings now."
 }

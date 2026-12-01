@@ -65,6 +65,20 @@
         localStorage.setItem('rsms_school', JSON.stringify({schoolId: SCHOOL_ID}));
       }
       Object.keys(data.collections).forEach(function (key) {
+        /* score_entries is stored on the appliance as one row per
+           "<cls>_<term>_<session>" key. The portals read them as
+           rsms_scores_<key> / rsms_<sid>_scores_<key>, never as a plain
+           collection array, so rebuild that shape on the way back. */
+        if (key === 'score_entries') {
+          (data.collections[key] || []).forEach(function (row) {
+            if (!row || !row.key || !row.rows) return;
+            try {
+              localStorage.setItem('rsms_scores_' + row.key, JSON.stringify(row.rows));
+            } catch (e) {}
+            lsSet('scores_' + row.key, row.rows);
+          });
+          return;
+        }
         lsSet(key, data.collections[key]);
       });
       log('seeded', Object.keys(data.collections).length, 'collections from LAN server');
@@ -150,11 +164,22 @@
         postCollection(collection, data);
       };
     };
-    var wrapNamed = function (fnName, collection) {
+    var wrapNamed = function (fnName, collection, keyed) {
       if (typeof fb[fnName] !== 'function') return;
       var original = fb[fnName];
       fb[fnName] = function (data) {
         original.apply(fb, arguments);
+        /* saveAttendance takes (cls, date, data) and namespaces the record
+           itself; posting its three arguments as one "rows" value would
+           store a broken string on the LAN server. Send that shape as the
+           {cls, date, data} map the adapter's collection API expects. */
+        if (keyed) {
+          var args = Array.prototype.slice.call(arguments);
+          if (args.length >= 3) {
+            postCollection(collection, {cls: args[0], date: args[1], data: args[2]});
+            return;
+          }
+        }
         postCollection(collection, data);
       };
     };
@@ -176,7 +201,26 @@
     wrapNamed('saveSchool', 'settings');
     wrapNamed('saveClockLogs', 'clock_logs');
     wrapNamed('saveAssignments', 'assignments');
-    wrapNamed('saveAttendance', 'attendance');
+    wrapNamed('saveAttendance', 'attendance', true);
+    /* saveScores(cls, term, sess, data) writes a single score_entries child
+       keyed like the Firebase path: "<cls>_<term>_<session>". Without this
+       wrap the teacher portal reported "Scores saved" and posted nothing, so
+       scores never reached the appliance database. The LAN server keeps
+       score_entries as rows, so the payload carries the same keyed map the
+       cloud node holds. */
+    if (typeof fb.saveScores === 'function') {
+      var originalScores = fb.saveScores;
+      fb.saveScores = function (cls, term, sess, data) {
+        var result = originalScores.apply(fb, arguments);
+        if (result !== false) {
+          var key = String(cls).replace(/\s+/g, '_') + '_' +
+                    String(term).replace(/\s+/g, '_') + '_' +
+                    String(sess).replace('/', '_');
+          postCollection('score_entries', {key: key, rows: data});
+        }
+        return result;
+      };
+    }
     wrapNamed('saveFeeSchedule', 'fee_schedule');
     wrapNamed('saveStreamConfig', 'stream_config');
     wrapNamed('saveCTRemarks', 'ct_remarks');

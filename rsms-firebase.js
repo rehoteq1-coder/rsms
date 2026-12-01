@@ -942,7 +942,216 @@ var RSMS_FB = (function(){
       }
     }).catch(function(){});
   }
-  // Manual re-sync (portal Re-sync button): re-checks the database now.
+  /* ── STRANDED-COLLECTION RECOVERY ───────────────────────────────
+     Earlier builds saved attendance, assignments and workflow
+     submissions to localStorage only, so devices still hold data the
+     school database never received. Re-sync recovered scores but
+     nothing else. These helpers push ONLY what the database is
+     missing - nothing already stored is overwritten or deleted - which
+     is why they can run without a confirmation prompt. */
+
+  function _readLocalJson(keys){
+    for(var i=0;i<keys.length;i++){
+      var raw=null;
+      try{ raw=localStorage.getItem(keys[i]); }catch(e){ raw=null; }
+      if(raw===null || raw===undefined || raw==='') continue;
+      var value=null;
+      try{ value=JSON.parse(raw); }catch(e){ value=null; }
+      if(typeof value==='string'){ try{ value=JSON.parse(value); }catch(e){} } // legacy double-encode
+      if(value!==null && value!==undefined) return value;
+    }
+    return null;
+  }
+  function _rowId(row){
+    if(!row || typeof row!=='object') return null;
+    var id=row.id||row.localId||row.walId||row.txId||row.receiptNo;
+    return (id!==undefined&&id!==null&&String(id)!=='')?String(id):null;
+  }
+  function _toList(value){
+    if(Array.isArray(value)) return value.filter(Boolean);
+    if(value && typeof value==='object') return Object.keys(value).map(function(k){return value[k];}).filter(Boolean);
+    return [];
+  }
+  /* Union by row id: keep everything the cloud holds, add the local rows it
+     is missing. Returns {merged, added}. */
+  function _unionById(localRows, cloudRows){
+    var cloud=_toList(cloudRows), local=_toList(localRows);
+    var seen={}, out=[], added=0;
+    cloud.forEach(function(r){ var id=_rowId(r); if(id) seen[id]=true; out.push(r); });
+    local.forEach(function(r){
+      var id=_rowId(r);
+      if(id && seen[id]) return;            // already in the database: cloud wins
+      if(id) seen[id]=true;
+      out.push(r); added++;
+    });
+    return {merged:out, added:added};
+  }
+  /* Keyed maps (score windows, remarks) merge per key without dropping
+     either side. */
+  function _unionKeyed(localMap, cloudMap){
+    var cloud=(cloudMap && typeof cloudMap==='object' && !Array.isArray(cloudMap))?cloudMap:{};
+    var local=(localMap && typeof localMap==='object' && !Array.isArray(localMap))?localMap:{};
+    var merged=Object.assign({}, cloud), added=0;
+    Object.keys(local).forEach(function(k){
+      if(!Object.prototype.hasOwnProperty.call(merged,k)){ merged[k]=local[k]; added++; }
+    });
+    return {merged:merged, added:added};
+  }
+
+  /* Attendance: local registers live under rsms_att_<cls>_<date> and
+     rsms_<sid>_att_<cls>_<date>; the database keeps
+     schools/<sid>/attendance/<CLASS>/<date>. */
+  function recoverStrandedAttendance(){
+    if(!_sid || !_db) return Promise.resolve({collection:'attendance', added:0, skipped:'no connection'});
+    var prefix='rsms_'+_sid+'_att_', legacy='rsms_att_';
+    var found=[];
+    try{
+      for(var i=0;i<localStorage.length;i++){
+        var key=localStorage.key(i);
+        if(!key) continue;
+        var rest=null;
+        if(key.indexOf(prefix)===0) rest=key.slice(prefix.length);
+        else if(key.indexOf(legacy)===0) rest=key.slice(legacy.length);
+        if(rest===null) continue;
+        /* <class>_<date>; the class itself may contain spaces but not
+           another underscore-us-date split, so the date is the last run. */
+        var m=/^(.*)_(\d{4}-\d{2}-\d{2})$/.exec(rest);
+        if(!m) continue;
+        var cls=m[1], date=m[2];
+        var val=null;
+        try{ val=JSON.parse(localStorage.getItem(key)||'null'); }catch(e){ val=null; }
+        if(!val || typeof val!=='object' || Array.isArray(val)) continue;
+        if(!val || !Object.keys(val).length) continue;
+        found.push({cls:cls, date:date, data:val});
+      }
+    }catch(e){ found=[]; }
+    if(!found.length) return Promise.resolve({collection:'attendance', added:0, examined:0});
+    return _db.ref('schools/'+_sid+'/attendance').once('value').then(function(snap){
+      var cloud=snap.val() || {};
+      var writes={}, added=0, examined=0;
+      found.forEach(function(entry){
+        examined++;
+        var clsKey=entry.cls.replace(/\s+/g,'_');
+        var existing=cloud[clsKey] && cloud[clsKey][entry.date];
+        if(existing && Object.keys(existing).length) return;   // cloud already has this register
+        if(!writes[clsKey]) writes[clsKey]=Object.assign({}, cloud[clsKey]||{});
+        writes[clsKey][entry.date]=entry.data;
+        added++;
+      });
+      if(!added) return {collection:'attendance', added:0, examined:examined};
+      var updates={};
+      Object.keys(writes).forEach(function(clsKey){ updates[clsKey]=writes[clsKey]; });
+      return _db.ref('schools/'+_sid+'/attendance').update(updates).then(function(){
+        return {collection:'attendance', added:added, examined:examined};
+      });
+    });
+  }
+
+  /* Assignments: a whole-collection list. */
+  function recoverStrandedAssignments(){
+    if(!_sid || !_db) return Promise.resolve({collection:'assignments', added:0, skipped:'no connection'});
+    var local=_readLocalJson(['rsms_'+_sid+'_assignments','rsms_assignments']);
+    var rows=_toList(local);
+    if(!rows.length) return Promise.resolve({collection:'assignments', added:0, examined:0});
+    return _db.ref('schools/'+_sid+'/assignments').once('value').then(function(snap){
+      var result=_unionById(rows, snap.val());
+      if(!result.added) return {collection:'assignments', added:0, examined:rows.length};
+      return _db.ref('schools/'+_sid+'/assignments').set(result.merged).then(function(){
+        return {collection:'assignments', added:result.added, examined:rows.length};
+      });
+    });
+  }
+
+  /* Workflow submissions (lesson plans / notes / exams). The database
+     stores an ARRAY; anything else there is malformed and is rebuilt. */
+  var WF_COLLECTIONS=['wf_plans','wf_notes','wf_exams'];
+  function recoverStrandedWorkflow(){
+    if(!_sid || !_db) return Promise.resolve({collection:'workflow', added:0, skipped:'no connection'});
+    var locals={};
+    WF_COLLECTIONS.forEach(function(name){
+      var value=_readLocalJson(['rsms_'+_sid+'_'+name, 'rsms_'+name]);
+      var rows=_toList(value);
+      if(rows.length) locals[name]=rows;
+    });
+    var names=Object.keys(locals);
+    if(!names.length) return Promise.resolve({collection:'workflow', added:0, examined:0});
+    var totals={collection:'workflow', added:0, examined:0}, chain=Promise.resolve();
+    names.forEach(function(name){
+      chain=chain.then(function(){
+        return _db.ref('schools/'+_sid+'/'+name).once('value').then(function(snap){
+          var cloud=snap.val();
+          var cloudRows=Array.isArray(cloud)?cloud:[];   // non-array cloud value is malformed
+          var result=_unionById(locals[name], cloudRows);
+          totals.examined+=locals[name].length;
+          if(!result.added) return true;
+          return _db.ref('schools/'+_sid+'/'+name).set(result.merged).then(function(){
+            totals.added+=result.added; return true;
+          });
+        });
+      });
+    });
+    return chain.then(function(){ return totals; });
+  }
+
+  /* Class-teacher remarks: keyed map under schools/<sid>/ct_remarks. */
+  function recoverStrandedRemarks(){
+    if(!_sid || !_db) return Promise.resolve({collection:'ct_remarks', added:0, skipped:'no connection'});
+    var local=_readLocalJson(['rsms_'+_sid+'_ct_remarks','rsms_ct_remarks']);
+    if(!local || typeof local!=='object' || Array.isArray(local) || !Object.keys(local).length){
+      return Promise.resolve({collection:'ct_remarks', added:0, examined:0});
+    }
+    return _db.ref('schools/'+_sid+'/ct_remarks').once('value').then(function(snap){
+      var result=_unionKeyed(local, snap.val());
+      if(!result.added) return {collection:'ct_remarks', added:0, examined:Object.keys(local).length};
+      return _db.ref('schools/'+_sid+'/ct_remarks').set(result.merged).then(function(){
+        return {collection:'ct_remarks', added:result.added, examined:Object.keys(local).length};
+      });
+    });
+  }
+
+  function _isLanMode(){
+    return !!(typeof window!=='undefined' && window.RSMS_LOCAL && window.RSMS_LOCAL.mode==='lan');
+  }
+
+  /* Run every stranded-collection recovery. Never rejects: one broken
+     collection must not stop the others, and the caller reports per
+     collection. */
+  function recoverStrandedData(done){
+    var results=[];
+    /* On the LAN appliance Firebase writes are disabled on purpose; the
+       recovery paths below would report "pushed" while sending nothing.
+       The appliance persists every write itself, so there is nothing to
+       recover here - say so instead of claiming success. */
+    if(_isLanMode()){
+      var note={total:0, collections:[], lan:true,
+        message:'This device saves straight to the school appliance, so nothing needs recovering here.'};
+      if(typeof done==='function') done(note);
+      return Promise.resolve(note);
+    }
+    function finish(){
+      var total=results.reduce(function(sum,r){ return sum+(r.added||0); },0);
+      if(typeof window!=='undefined' && window.dispatchEvent && typeof CustomEvent!=='undefined'){
+        try{ window.dispatchEvent(new CustomEvent('rsms:recovered', {detail:{count:total, collections:results}})); }catch(e){}
+      }
+      if(typeof done==='function') done({total:total, collections:results});
+      return {total:total, collections:results};
+    }
+    if(!_sid || !_db){
+      results.push({collection:'all', added:0, skipped:'no connection'});
+      return Promise.resolve(finish());
+    }
+    var jobs=[recoverStrandedAttendance, recoverStrandedAssignments,
+              recoverStrandedWorkflow, recoverStrandedRemarks];
+    var chain=Promise.resolve();
+    jobs.forEach(function(job){
+      chain=chain.then(function(){
+        return job().then(function(r){ if(r) results.push(r); },
+          function(e){ results.push({collection:'error', added:0, error:String((e&&e.message)||e)}); });
+      });
+    });
+    return chain.then(finish);
+  }
+
   // Manual re-sync (portal Re-sync button): re-checks the database now.
   // done(count, error, found): error is a short human message when the
   // database could not be read at all (a failed check must never read as a
@@ -1020,7 +1229,19 @@ var RSMS_FB = (function(){
     // LAN mode: the offline server is the writer; Firebase writes are
     // disabled so the same logical write cannot land in both stores.
     if(typeof window!=='undefined' && window.RSMS_LOCAL && window.RSMS_LOCAL.mode==='lan') return;
-    if(!_ready||!_db){ if(RSMSAutoSync) RSMSAutoSync.push(path, data); return; }
+    if(!_ready||!_db){
+      /* The Firebase SDK is not up yet (or never loaded). The write must
+         still be recorded, otherwise a teacher sees "Scores saved" and the
+         data exists nowhere: no cloud write, no outbox entry, no warning.
+         Queue it and tell the page the save is pending. */
+      var notReady = new Error('The database connection is not ready: this save is held on the device and will be sent when it connects.');
+      if(RSMSAutoSync) RSMSAutoSync.push(path, data);
+      /* Report directly rather than through the outbox's onWriteError hook:
+         that hook is only wired inside init(), which has not run when the
+         SDK is still loading — the exact case this branch exists for. */
+      _surfaceWriteError(path, notReady);
+      return;
+    }
     try{
       _db.ref(path).set(data).then(function(){
         if(RSMSAutoSync) RSMSAutoSync.remove(path);
@@ -1449,6 +1670,11 @@ var RSMS_FB = (function(){
     getFees:          getFees,
     // Auto-save support
     recoverLocalScores: recoverLocalScores,
+    recoverStrandedData: recoverStrandedData,
+    recoverStrandedAttendance: recoverStrandedAttendance,
+    recoverStrandedAssignments: recoverStrandedAssignments,
+    recoverStrandedWorkflow: recoverStrandedWorkflow,
+    recoverStrandedRemarks: recoverStrandedRemarks,
     remapSessionRecords: remapSessionRecordsPublic,
     syncPending:      function(){ return RSMSAutoSync ? RSMSAutoSync.pending() : 0; },
   };

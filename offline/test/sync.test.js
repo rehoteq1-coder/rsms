@@ -330,3 +330,14 @@ test('phase b: invalid cloud credentials refuse the binding', async function(){
     await cloud.stop();
   }
 });
+
+test('phase b: workflow and progress ratings are pushed and pulled, not stranded on the LAN', async function(){
+  /* The portals write wf_plans/wf_notes/wf_exams/progress_ratings to the
+     appliance, but the sync engine's collection list omitted them, so HOD/VP
+     reviews and early-years ratings never left the school LAN. */
+  var sync = require('../server/sync');
+  ['wf_plans','wf_notes','wf_exams','progress_ratings'].forEach(function(name){
+    assert.ok(sync.PULL_COLLECTIONS.indexOf(name) >= 0,
+      name + ' must be in the sync engine collection list');
+  });
+});
