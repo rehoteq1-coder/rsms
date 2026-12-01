@@ -54,6 +54,82 @@ var RSMS_FB = (function(){
     return cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
   }
 
+  // ── SESSION REMAP ──────────────────────────────────────────
+  // Schools onboarded before the session field existed hold no
+  // session value, so every portal silently keyed this term's
+  // records to the old hardcoded fallback '2025/2026'. Once the
+  // school admin saves the real session (School Settings writes
+  // it into schools/<sid>/info), this ONE-TIME move re-keys the
+  // device's current-term records to the real session, so Re-sync
+  // pushes them where result checking actually looks.
+  // Scope guards: only records whose saved session is the old
+  // fallback '2025/2026', only First Term (other terms keep their
+  // genuine 2025/2026 history), only once per device, originals
+  // kept in a backup key, and a key the device already holds for
+  // the real session is never overwritten.
+  var REMAP_OLD_SESSION = '2025/2026';
+  function remapBlobSessions(blob, sess){
+    if(!blob || typeof blob!=='object') return blob;
+    Object.keys(blob).forEach(function(k){
+      var v=blob[k];
+      if(v && typeof v==='object' && v.session===REMAP_OLD_SESSION) v.session=sess;
+    });
+    return blob;
+  }
+  function remapSessionRecords(){
+    if(!_sid) return { moved:0, skipped:0, reason:'no school' };
+    var school={}; try{ school=JSON.parse(localStorage.getItem('rsms_school')||'{}'); }catch(e){ school={}; }
+    var sess=((school&&school.session)||'').trim();
+    if(!sess || sess===REMAP_OLD_SESSION) return { moved:0, skipped:0, reason:'school session not set to a new value' };
+    var FLAG='rsms_'+_sid+'_session_remap_done';
+    try{ if(localStorage.getItem(FLAG)) return { moved:0, skipped:0, reason:'already done' }; }catch(e){}
+    var moved=[], skipped=[];
+    var keys=[];
+    try{
+      for(var i=0;i<localStorage.length;i++){
+        var k=localStorage.key(i);
+        if(!k) continue;
+        if(k.indexOf('scores_')===-1) continue;
+        if(k.indexOf('remap_backup')!==-1) continue;
+        if(!/_First_Term_2025_2026$/.test(k)) continue;
+        var isScoped=k.indexOf('rsms_'+_sid+'_scores_')===0;
+        var isLegacy=k.indexOf('rsms_scores_')===0;
+        if(!isScoped && !isLegacy) continue;
+        keys.push(k);
+      }
+    }catch(e){ keys=[]; }
+    keys.forEach(function(k){
+      var raw=null; try{ raw=localStorage.getItem(k); }catch(e){}
+      if(!raw) return;
+      var blob; try{ blob=JSON.parse(raw); }catch(e){ return; }
+      var nk=k.replace(/_2025_2026$/,'_'+sess.replace('/','_'));
+      if(nk===k) return;
+      var exists=false; try{ exists=localStorage.getItem(nk)!==null; }catch(e){}
+      if(exists){ skipped.push(k); return; }
+      try{
+        var bk='rsms_'+_sid+'_session_remap_backup';
+        var b=JSON.parse(localStorage.getItem(bk)||'{}');
+        if(!b[k]) b[k]=raw;
+        localStorage.setItem(bk, JSON.stringify(b));
+      }catch(e){}
+      var nb=remapBlobSessions(blob, sess);
+      try{ localStorage.setItem(nk, JSON.stringify(nb)); localStorage.removeItem(k); }catch(e){ return; }
+      moved.push(nk);
+    });
+    try{ if(window.RSMSAutoSync && typeof RSMSAutoSync.remapScoresSession==='function') RSMSAutoSync.remapScoresSession(REMAP_OLD_SESSION, sess); }catch(e){}
+    try{
+      var el=document.getElementById('sc-session');
+      if(el && el.value===REMAP_OLD_SESSION){ el.value=sess; if(typeof onScoreClassChange==='function') onScoreClassChange(); }
+      var termEl=document.getElementById('sc-term');
+      if(termEl && !termEl.value && school.term) termEl.value=school.term;
+    }catch(e){}
+    try{ localStorage.setItem(FLAG, new Date().toISOString()); }catch(e){}
+    if(moved.length && typeof toast==='function'){
+      try{ toast('Records moved to the '+sess+' session ('+moved.length+'). Re-sync to push them to the school database.','info'); }catch(e){}
+    }
+    return { moved:moved.length, skipped:skipped.length, keys:moved };
+  }
+
   // ── AUTOSYNC MODULE (self-contained; unit-testable) ─────────
   // A record that lands on a portal must reach the school database without
   // depending on the network being perfect in that moment. A write that
@@ -180,7 +256,32 @@ var RSMS_FB = (function(){
       return {writes:writes, count:count, found:found, diag:diag};
     }
     function init(d){ deps.dbRef=(d && d.dbRef) || null; deps.onWriteError=(d && d.onWriteError) || null; errored={}; }
-    return { init:init, push:push, remove:remove, pending:pending, flush:flush, noteError:noteError, recoverLocalScores:recoverLocalScores };
+    // Re-key queued score pushes when the school's session changes:
+    // the outbox path and the record payloads follow the real session.
+    function remapScoresSession(fromSess, toSess){
+      if(!fromSess || !toSess || fromSess===toSess) return 0;
+      var fromSeg=fromSess.replace('/','_'), toSeg=toSess.replace('/','_');
+      var list=_load(), changed=0;
+      list.forEach(function(it){
+        if(it && it.path && it.path.indexOf('/score_entries/')!==-1
+           && it.path.slice(-fromSeg.length)===fromSeg && it.path.indexOf('_First_Term_')!==-1){
+          it.path=it.path.slice(0, it.path.length-fromSeg.length)+toSeg;
+          remapBlobSessions(it.data, toSess);
+          it.at=Date.now();
+          changed++;
+        }
+      });
+      if(changed){
+        var out=[], seenKeys={};
+        for(var i=list.length-1;i>=0;i--){
+          if(seenKeys[list[i].path]) continue; // a remap can collide with an already-queued entry: keep the last write
+          seenKeys[list[i].path]=true; out.push(list[i]);
+        }
+        out.reverse(); _save(out); _emitState();
+      }
+      return changed;
+    }
+    return { init:init, push:push, remove:remove, pending:pending, flush:flush, noteError:noteError, recoverLocalScores:recoverLocalScores, remapScoresSession:remapScoresSession };
   })()) : null;
   // ── END AUTOSYNC MODULE ─────────────────────────────────────
 
@@ -1135,6 +1236,9 @@ var RSMS_FB = (function(){
   // ── WARM CACHE ON PORTAL LOAD ───────────────────────────────
   // Fetches ALL school data from Firebase → writes to BOTH
   // scoped + unscoped localStorage keys so every portal works
+  // Exposed for portals and tests: the one-time device-side session move.
+  function remapSessionRecordsPublic(){ return remapSessionRecords(); }
+
   function warmCache(schoolId, onComplete){
     _sid = schoolId||_sid;
     if(!_sid){ if(onComplete) onComplete(false); return; }
@@ -1151,7 +1255,10 @@ var RSMS_FB = (function(){
 
     function tick(){
       done++;
-      if(done>=total && onComplete) onComplete(true);
+      if(done>=total){
+        try{ remapSessionRecords(); }catch(e){}
+        if(onComplete) onComplete(true);
+      }
     }
 
     keys.forEach(function(key){
@@ -1335,6 +1442,7 @@ var RSMS_FB = (function(){
     getFees:          getFees,
     // Auto-save support
     recoverLocalScores: recoverLocalScores,
+    remapSessionRecords: remapSessionRecordsPublic,
     syncPending:      function(){ return RSMSAutoSync ? RSMSAutoSync.pending() : 0; },
   };
 

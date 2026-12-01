@@ -5050,5 +5050,43 @@ function slResetPin(username){
 
 </script>
 <script src="rsms-notifications.js"></script>
-<script src="rsms-pw-toggle.js" defer></script></body>
+<script src="rsms-pw-toggle.js" defer></script><script>
+window.RSMS_APP_VERSION='3.3.39';
+/* The admin portal never loaded rsms-pwa.js, so release updates never
+   reached signed-in school admins and they kept saving through an old
+   version. This stamp + banner keep the admin device current the same
+   way the teacher portals have since 3.3.38. */
+window.rsmsEnsureCurrentApp=function(after){
+  try{
+    fetch('version.json?r='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(v){
+      var live=(v&&v.version)||'';
+      if(live && window.RSMS_APP_VERSION && live!==window.RSMS_APP_VERSION){
+        try{ localStorage.setItem('rsms_app_version',live); }catch(e){}
+        var refresh=function(){ location.reload(); };
+        if('caches' in window){ caches.keys().then(function(ns){ Promise.all(ns.map(function(n){ return caches.delete(n); })).then(refresh,refresh); }).catch(refresh); }
+        else refresh();
+        return;
+      }
+      if(after) after();
+    }).catch(function(){ if(after) after(); });
+  }catch(e){ if(after) after(); }
+};
+window.rsmsShowUpdateBanner=function(){
+  var b=document.getElementById('rsms-portal-update-banner');
+  if(b) return;
+  b=document.createElement('div');
+  b.id='rsms-portal-update-banner';
+  b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:99999;background:#d4a843;color:#030305;border-radius:22px;padding:9px 18px;font:700 13px system-ui,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.4);cursor:pointer;white-space:nowrap;';
+  b.textContent='RSMS has an update. Tap to refresh';
+  b.onclick=function(){ b.textContent='Updating\u2026'; window.rsmsEnsureCurrentApp(null); };
+  (document.body||document.documentElement).appendChild(b);
+};
+try{
+  fetch('version.json?r='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(v){
+    var live=(v&&v.version)||'';
+    if(live && window.RSMS_APP_VERSION && live!==window.RSMS_APP_VERSION) window.rsmsShowUpdateBanner();
+  }).catch(function(){});
+}catch(e){}
+</script>
+</body>
 </html>

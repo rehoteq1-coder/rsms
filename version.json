@@ -1,5 +1,5 @@
 {
-  "version": "3.3.38",
-  "built": "2026-12-01T13:17:46+01:00",
-  "note": "Re-sync self-update + portal update banner. The portal pages never loaded rsms-pwa.js, so signed-in teachers never saw the update prompt and could sit on older cached files. Both teacher portals now carry a version stamp and their own update path: a stale portal shows a 'Tap to refresh' banner, and Re-sync checks the served release first and refreshes the page before collecting. The 'Nothing to push' message now states the running version, the device school ID and the score-named storage keys it saw. Service worker cache name bumped."
+  "version": "3.3.39",
+  "built": "2026-12-01T13:35:32+01:00",
+  "note": "Session remap + admin portal updates. When a school admin saves the real session in School Settings, each device moves its First Term records keyed to the old 2025/2026 fallback to the real session once (originals backed up, real-session data never overwritten), so Re-sync pushes scores where result checking looks. The admin portal now carries the release stamp and update banner like the teacher portals, and the RTDB rules gain the missing schools/<id>/settings write so the school admin's settings screen reaches the database."
 }
