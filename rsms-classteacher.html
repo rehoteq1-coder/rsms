@@ -2645,8 +2645,9 @@ function resyncLocalRecords(){
     for(var i=0;i<localStorage.length;i++){
       var k=localStorage.key(i), p=k.indexOf('scores_');
       if(p<0) continue;
-      var prefix=k.slice(0,p);
-      if(prefix!=='rsms_' && prefix!=='rsms_'+pageSid+'_') continue;
+      if(k.slice(0,5)!=='rsms_') continue;
+      var mid=(p>5)?k.slice(5,p-1):'';
+      if(mid!=='' && mid!==pageSid) continue;
       var fbKey=k.slice(p+7);
       if(!fbKey || fbKey.split('_').length<3) continue;
       var rec=null; try{ rec=JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ rec=null; }
