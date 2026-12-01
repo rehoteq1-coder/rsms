@@ -263,3 +263,76 @@ Notes:
 `localStorage` with a raw `firebase` write that failed silently; there is no
 recovery path for it yet. It is now included in the appliance sync list, so
 appliance-side ratings flow once the appliance is bound and online.
+
+# A stale version stamp silently disabled Re-sync
+
+Found on 2026-12-01 while chasing a cosmetic report: "the portal pages still
+stamp 3.3.40, so any failure message will say app v3.3.40 even on the fresh
+build."
+
+It was not cosmetic.
+
+## What the stamp is for
+
+Three portals — `rsms-admin.html`, `rsms-teacher.html`,
+`rsms-classteacher.html` — do not load `rsms-pwa.js`, so they carry their own
+`window.RSMS_APP_VERSION`, their own update banner, and
+`window.rsmsEnsureCurrentApp(after)`. That function fetches `version.json`,
+and **if the page stamp differs from the published version it clears the
+caches and reloads, without calling `after`.**
+
+Re-sync calls it *before* doing any work:
+
+```js
+var go = window.rsmsEnsureCurrentApp;
+go(_resyncCollectPush);      // the push only runs from the else branch
+```
+
+## Why that deadlocked recovery
+
+The stamp was pinned at `3.3.40` while `version.json` had moved to `3.3.43`.
+Every tap therefore took the reload branch. The reload re-served the same page
+with the same stamp, so:
+
+| Tap | Result |
+| --- | --- |
+| 1 | caches cleared, page reloaded, **no recovery** |
+| 2 | same page, same mismatch, reloaded again, **no recovery** |
+| n | forever |
+
+Nothing was ever pushed, and the only signal was a toast saying "Checking this
+device…" followed by a page refresh. Reproduced through the real button:
+
+```
+TAP 1  toasts: info: Checking this device for records not yet in the school database…
+       FB writes: 0
+TAP 2  toasts: info: Checking this device for records not yet in the school database…
+       FB writes: 0
+```
+
+This is the second, independent reason attendance/assignments/workflow stayed
+empty even after the recovery code shipped: on a page with a stale stamp the
+button could not reach the recovery code at all.
+
+## The fix
+
+1. **The stamp tracks the release.** All three pages now declare the same
+   version as `version.json` (`3.3.44`).
+2. **The reload is attempted at most once per release per session.** The guard
+   records the release it tried in `sessionStorage` (`rsms_app_update_tried`).
+   If the page comes back still disagreeing, the work runs instead of
+   reloading again. Recovery is add-only, so running it from a
+   version-uncertain page cannot damage data.
+3. **A page that cannot update itself says so.** The result toast names both
+   versions instead of implying the build is current:
+   *"…This page reports app v3.3.44 but the server is on v3.3.43; it could not
+   update itself here, so treat this result as coming from v3.3.44."*
+4. **Drift now fails the build.** `tests/version-stamp.test.js` asserts that
+   all three stamps, `version.json` and the service worker `CACHE_NAME` agree,
+   and drives the real Re-sync button to prove the loop is gone.
+
+## Operator note
+
+`version.json` and the in-page stamp are a matched pair. When cutting a
+release, bump **all four**: `version.json`, the stamp in the three portals, and
+`CACHE_NAME` in `sw.js`. `npm test` fails if they drift.
