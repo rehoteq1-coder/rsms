@@ -1,5 +1,5 @@
 {
-  "version": "3.3.37",
-  "built": "2026-12-01T12:45:04+01:00",
-  "note": "Re-sync collector key fix. The v3.3.36 page-side collector sliced the storage key up to the 'scores_' marker but compared the prefix WITH its trailing underscore, so every score key saved under this school's id (rsms_<schoolId>_scores_...) was skipped and only legacy no-id keys were collected. The comparison now extracts the middle segment exactly (empty for legacy, else must equal this school's id) and collects both shapes. Everything else in v3.3.36 is unchanged."
+  "version": "3.3.38",
+  "built": "2026-12-01T13:17:46+01:00",
+  "note": "Re-sync self-update + portal update banner. The portal pages never loaded rsms-pwa.js, so signed-in teachers never saw the update prompt and could sit on older cached files. Both teacher portals now carry a version stamp and their own update path: a stale portal shows a 'Tap to refresh' banner, and Re-sync checks the served release first and refreshes the page before collecting. The 'Nothing to push' message now states the running version, the device school ID and the score-named storage keys it saw. Service worker cache name bumped."
 }

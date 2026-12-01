@@ -524,6 +524,43 @@ select.fi option { background: var(--card); color: var(--t1); }
 <script src="rsms-ai-units.js"></script>
 <script src="rsms-plan-guard.js"></script>
 <script>
+window.RSMS_APP_VERSION='3.3.38';
+/* The portal pages do not load rsms-pwa.js, so the update banner never
+   reached signed-in teachers. Re-sync and this stamp guarantee here that
+   the device is on the current release before version-sensitive work. */
+window.rsmsEnsureCurrentApp=function(after){
+  try{
+    fetch('version.json?r='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(v){
+      var live=(v&&v.version)||'';
+      if(live && window.RSMS_APP_VERSION && live!==window.RSMS_APP_VERSION){
+        try{ localStorage.setItem('rsms_app_version',live); }catch(e){}
+        var refresh=function(){ location.reload(); };
+        if('caches' in window){ caches.keys().then(function(ns){ Promise.all(ns.map(function(n){ return caches.delete(n); })).then(refresh,refresh); }).catch(refresh); }
+        else refresh();
+        return;
+      }
+      if(after) after();
+    }).catch(function(){ if(after) after(); });
+  }catch(e){ if(after) after(); }
+};
+window.rsmsShowUpdateBanner=function(){
+  var b=document.getElementById('rsms-portal-update-banner');
+  if(b) return;
+  b=document.createElement('div');
+  b.id='rsms-portal-update-banner';
+  b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:99999;background:#d4a843;color:#030305;border-radius:22px;padding:9px 18px;font:700 13px system-ui,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.4);cursor:pointer;white-space:nowrap;';
+  b.textContent='RSMS has an update. Tap to refresh';
+  b.onclick=function(){ b.textContent='Updating\u2026'; window.rsmsEnsureCurrentApp(null); };
+  (document.body||document.documentElement).appendChild(b);
+};
+try{
+  fetch('version.json?r='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(v){
+    var live=(v&&v.version)||'';
+    if(live && window.RSMS_APP_VERSION && live!==window.RSMS_APP_VERSION) window.rsmsShowUpdateBanner();
+  }).catch(function(){});
+}catch(e){}
+</script>
+<script>
 if(typeof rsmsCacheGet==='undefined'){function rsmsCacheKey(key){var sid='';try{sid=(JSON.parse(localStorage.getItem('rsms_school')||'{}')||{}).schoolId||'';}catch(e){}return sid?('rsms_'+sid+'_'+key):('rsms_'+key);}function rsmsCacheGetRaw(key){try{return localStorage.getItem(rsmsCacheKey(key));}catch(e){return null;}}function rsmsCacheGet(key,fallbackRaw){var raw=rsmsCacheGetRaw(key);if(raw===null||raw===undefined){return (fallbackRaw===undefined?null:fallbackRaw);}try{return JSON.parse(raw);}catch(e){return fallbackRaw;}}function rsmsCacheSetRaw(key,jsonStr){try{localStorage.setItem(rsmsCacheKey(key),jsonStr);}catch(e){}}}
 </script>
 <script>
@@ -2261,6 +2298,12 @@ function autoSaveTeacherScores(){
 function resyncLocalRecords(){
   if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
   toast('Checking this device for records not yet in the school database…','info');
+  var _go=(typeof window.rsmsEnsureCurrentApp==='function')?window.rsmsEnsureCurrentApp:function(f){ f(); };
+  _go(_resyncCollectPush);
+}
+function _resyncCollectPush(){
+  if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
+  toast('Checking this device for records not yet in the school database…','info');
   RSMS_FB.recoverLocalScores(function(count, err, found, diag){
     if(err){ toast(err+'. Check your internet and try Re-sync again.','error'); return; }
     if(count) toast('Pushed '+count+' saved record(s) from this device to the school database.','success');
@@ -2272,7 +2315,7 @@ function resyncLocalRecords(){
         else if(diag.scoreKeys && diag.scoreKeys.length) extraMsg=' Score records on this device: '+diag.scoreKeys.join(', ')+' (empty or unreadable).';
         else extraMsg=' Checked '+diag.rsmsKeys+' record(s) on this device; none are score records.';
       }
-      toast('Nothing to push: no saved score records for this school.'+extraMsg,'info');
+      toast('Nothing to push. Running app v'+(window.RSMS_APP_VERSION||'unknown')+': no saved score records for this school.'+extraMsg,'info');
     }
   });
 }
