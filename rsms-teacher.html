@@ -2375,6 +2375,26 @@ function _resyncCollectPush(){
   toast('Checking this device for records not yet in the school database…','info');
   RSMS_FB.recoverLocalScores(function(count, err, found, diag){
     if(err){ toast(err+((diag&&diag.unreachable)?'. Check your internet and try Re-sync again.':''),'error'); return; }
+    /* Scores were the only collection Re-sync recovered. Attendance,
+       assignments, lesson plans/notes/exams and remarks saved by earlier
+       builds are still stranded on this device, so push those too. */
+    if(typeof RSMS_FB.recoverStrandedData==='function'){
+      RSMS_FB.recoverStrandedData(function(extra){
+        if(extra&&extra.lan){ toast(extra.message||'This device saves straight to the school appliance.','info'); return; }
+        var total=count+((extra&&extra.total)||0);
+        if(total){
+          var parts=[];
+          if(count)parts.push(count+' score record(s)');
+          ((extra&&extra.collections)||[]).forEach(function(c){
+            if(c&&c.added)parts.push(c.added+' '+c.collection.replace('_',' '));
+          });
+          toast('Pushed '+parts.join(', ')+' from this device to the school database.','success');
+        }else{
+          toast('Everything saved on this device is already in the school database.','info');
+        }
+      });
+      return;
+    }
     if(count) toast('Pushed '+count+' saved record(s) from this device to the school database.','success');
     else if(found) toast('Everything saved on this device is already in the school database.','info');
     else{

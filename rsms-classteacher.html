@@ -2705,6 +2705,18 @@ function autoSaveTeacherScores(){
     else{el.textContent='Auto-saved '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});setTimeout(function(){if(el.textContent.indexOf('Auto-saved')===0)el.style.display='none';},4000);}
   }
 }
+function _ctResyncNothing(diag){
+  var extraMsg='';
+  if(diag){
+    if(diag.otherSid && diag.otherSid.length) extraMsg=' Found score records saved under a different school ID: '+diag.otherSid.join(', ')+'.';
+    else if(diag.scoreKeys && diag.scoreKeys.length) extraMsg=' Score records on this device: '+diag.scoreKeys.join(', ')+' (empty or unreadable).';
+    else extraMsg=' Checked '+diag.rsmsKeys+' record(s) on this device; none are score records.';
+  }
+  var stampTxt=(window.RSMS_APP_VERSION||'unknown');
+  var sidNow=''; try{ sidNow=(JSON.parse(localStorage.getItem('rsms_school')||'{}')||{}).schoolId||''; }catch(e){}
+  var keysTxt=(typeof seenScoreKeys!=='undefined'&&seenScoreKeys.length)?(' Score keys found in storage: '+seenScoreKeys.slice(0,4).join(', ')+(seenScoreKeys.length>4?' (+'+(seenScoreKeys.length-4)+' more)':'')):' No score-named keys found in storage.';
+  toast('Nothing to push. Running app v'+stampTxt+'; this device school ID: '+(sidNow||'NOT SET')+'.'+keysTxt+extraMsg,'info');
+}
 function resyncLocalRecords(){
   if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
   // Re-sync first confirms this device is on the current release: a portal
@@ -2779,17 +2791,30 @@ function _resyncCollectPush(){
   }catch(e){}
   RSMS_FB.recoverLocalScores(function(count, err, found, diag){
     if(err){ toast(err+((diag&&diag.unreachable)?'. Check your internet and try Re-sync again.':''),'error'); return; }
+    /* Scores were the only collection Re-sync recovered. Attendance,
+       assignments, lesson plans/notes/exams and remarks saved by earlier
+       builds are still stranded on this device, so push those too. */
+    if(typeof RSMS_FB.recoverStrandedData==='function' && (count||found||!err)){
+      RSMS_FB.recoverStrandedData(function(extra){
+        if(extra&&extra.lan){ toast(extra.message||'This device saves straight to the school appliance.','info'); return; }
+        var total=count+((extra&&extra.total)||0);
+        if(total){
+          var parts=[];
+          if(count)parts.push(count+' score record(s)');
+          ((extra&&extra.collections)||[]).forEach(function(c){
+            if(c&&c.added)parts.push(c.added+' '+c.collection.replace('_',' '));
+          });
+          toast('Pushed '+parts.join(', ')+' from this device to the school database.','success');
+          return;
+        }
+        if(found){ toast('Everything saved on this device is already in the school database.','info'); return; }
+        _ctResyncNothing(diag);
+      });
+      return;
+    }
     if(count){ toast('Pushed '+count+' saved record(s) from this device to the school database.','success'); return; }
     if(found){ toast('Everything saved on this device is already in the school database.','info'); return; }
-    var extraMsg='';
-    if(diag){
-      if(diag.otherSid && diag.otherSid.length) extraMsg=' Found score records saved under a different school ID: '+diag.otherSid.join(', ')+'.';
-      else if(diag.scoreKeys && diag.scoreKeys.length) extraMsg=' Score records on this device: '+diag.scoreKeys.join(', ')+' (empty or unreadable).';
-      else extraMsg=' Checked '+diag.rsmsKeys+' record(s) on this device; none are score records.';
-    }
-    var stampTxt=(window.RSMS_APP_VERSION||'unknown');
-    var keysTxt=seenScoreKeys.length?(' Score keys found in storage: '+seenScoreKeys.slice(0,4).join(', ')+(seenScoreKeys.length>4?' (+'+(seenScoreKeys.length-4)+' more)':'')):' No score-named keys found in storage.';
-    toast('Nothing to push. Running app v'+stampTxt+'; this device school ID: '+(pageSid||'NOT SET')+'.'+keysTxt+extraMsg,'info');
+    _ctResyncNothing(diag);
   }, any?extra:null);
 }
 window.addEventListener('rsms:sync-state',function(ev){

@@ -181,3 +181,85 @@ Those writes now queue and the UI is honest about it, but the underlying
 mismatch remains: **a session that cannot write should not be presented as a
 successful sign-in.** Options are to make the fallback read-only, or to require
 the secure session before score entry opens. That is a product decision.
+
+---
+
+# Getting data that is ALREADY on devices across
+
+Fixing the code stops new data stranding. It does **not** move what is already
+sitting in teachers' browsers.
+
+## What was recoverable before this
+
+Only **scores**, via the Re-sync button (`recoverLocalScores`). Verified:
+
+```
+Re-sync on a device holding attendance + plans + assignments + scores
+  -> pushed: scores only
+  -> attendance in cloud? false
+  -> wf_plans in cloud?  false
+  -> assignments in cloud? false
+```
+
+So attendance, lesson plans/notes/exams and assignments were unrecoverable
+through the UI.
+
+## What the Re-sync button does now
+
+`RSMS_FB.recoverStrandedData()` runs four recoveries, all **add-only**:
+
+| Collection | Source on the device | Destination |
+| --- | --- | --- |
+| attendance | `rsms_att_<cls>_<date>`, `rsms_<sid>_att_<cls>_<date>` | `schools/<sid>/attendance/<CLASS>/<date>` |
+| assignments | `rsms_<sid>_assignments` (incl. legacy double-encoded) | `schools/<sid>/assignments` |
+| workflow | `rsms_<sid>_wf_plans\|wf_notes\|wf_exams` | same node, as the array HOD/VP read |
+| remarks | `rsms_<sid>_ct_remarks` | `schools/<sid>/ct_remarks` |
+
+**Safety:** a row whose id the database already has is skipped; a register the
+database already holds for that class+date is skipped; keyed maps (remarks,
+score windows) merge per key. Nothing is overwritten or deleted, which is why
+this needs no confirmation prompt. Verified by test: a device register saying
+*present* does not overwrite a database register saying *absent*.
+
+The teacher and class-teacher portals both wire this into the existing
+**"Re-sync records"** button, and the toast names what moved:
+
+> Pushed 1 attendance, 1 assignments, 1 workflow from this device to the
+> school database.
+
+On the LAN appliance it reports that the device saves straight to the
+appliance instead of claiming a push (Firebase writes are disabled there by
+design).
+
+## The appliance was also stranding two collections
+
+`offline/server/sync.js` `PULL_COLLECTIONS` omitted `wf_plans`, `wf_notes`,
+`wf_exams` and `progress_ratings`. The portals wrote them into SQLite, but the
+sync engine never pushed **or** pulled them, so HOD/VP reviews and early-years
+ratings stayed on the school LAN forever. Now included.
+
+## Procedure for the rollout
+
+Per device that may hold stranded data (teacher + class-teacher machines):
+
+1. Open the portal **connected to the internet** (cloud schools) and sign in
+   normally with the secure session — a PIN-only fallback session cannot write.
+2. Tap **Re-sync records** in the scores toolbar.
+3. The toast names each collection pushed. "Everything is already in the
+   school database" means that device is clean.
+
+Notes:
+
+- Scores are also re-checked by the automatic once-per-load recovery, but it
+  needs a working database connection to do anything.
+- A device that has been wiped (cache cleared, app reinstalled) cannot
+  recover — **do not clear app storage on teacher devices before this step.**
+- Register the fact in the school's audit trail if attendance history matters
+  legally; the push preserves the original `time` stamps inside the record.
+
+## Still not recoverable
+
+`progress_ratings` written on a *cloud* device before this release stayed in
+`localStorage` with a raw `firebase` write that failed silently; there is no
+recovery path for it yet. It is now included in the appliance sync list, so
+appliance-side ratings flow once the appliance is bound and online.

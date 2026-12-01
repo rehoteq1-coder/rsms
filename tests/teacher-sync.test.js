@@ -251,3 +251,83 @@ test('scores: LAN mode posts score_entries to the appliance server', async ()=>{
     assert.equal(hit[0].body.rows.rows.s1_Mathematics.total,72);
   }finally{ p.close(); }
 });
+
+/* ── Recovering data already stranded on devices ─────────────────────── */
+
+test('recovery: data an old build left on the device is pushed without overwriting the database', async ()=>{
+  const {school,students,local,session}=fixture();
+  const today=new Date().toISOString().slice(0,10);
+  const CLASS='JSS 1';
+  /* What a teacher's device holds after months on a broken build. */
+  local['rsms_'+SID+'_att_'+CLASS+'_'+today]=JSON.stringify({s1:{status:'present'}});
+  local['rsms_wf_plans']=JSON.stringify([{id:'wf1',topic:'Fractions',status:'submitted',by:'Teacher'}]);
+  local['rsms_'+SID+'_wf_notes']=JSON.stringify([{id:'wf2',topic:'Decimals',status:'submitted'}]);
+  local['rsms_'+SID+'_assignments']=JSON.stringify([{id:'a1',title:'Old HW',cls:CLASS,by:'Teacher'}]);
+  /* The database already holds its own rows — these must survive. */
+  const fb=fakeFirebase({schools:{[SID]:{info:school,students,
+    assignments:[{id:'cloud1',title:'Cloud HW'}],
+    wf_plans:[{id:'cloudplan',topic:'Existing'}]}}});
+  const p=loadPortal('rsms-teacher.html',{firebase:fb,localStorage:local,sessionStorage:session});
+  try{
+    p.window.RSMS_FB.setSchoolId(SID);
+    const res=await p.window.RSMS_FB.recoverStrandedData();
+    await flush(150);
+    assert.ok(res.total>0,'something was recovered');
+    const cloud=fb.state.schools[SID];
+    assert.ok(cloud.attendance[CLASS.replace(/\s+/g,'_')][today],'attendance reached the database');
+    assert.deepEqual(cloud.assignments.map(a=>a.id),['cloud1','a1'],'existing row kept, local row added');
+    assert.deepEqual(cloud.wf_plans.map(a=>a.id),['cloudplan','wf1'],'existing plan kept, local plan added');
+    assert.deepEqual(cloud.wf_notes.map(a=>a.id),['wf2'],'notes recovered');
+    assert.deepEqual(p.errors,[]);
+  }finally{ p.close(); }
+});
+
+test('recovery: a register the database already holds is left alone', async ()=>{
+  const {school,students,local,session}=fixture();
+  const today=new Date().toISOString().slice(0,10);
+  const CLASS='JSS 1';
+  local['rsms_'+SID+'_att_'+CLASS+'_'+today]=JSON.stringify({s1:{status:'present'}});
+  /* Same register already recorded in the database with different detail. */
+  const fb=fakeFirebase({schools:{[SID]:{info:school,students,
+    attendance:{[CLASS.replace(/\s+/g,'_')]:{[today]:{s1:{status:'absent',markedBy:'Admin'}}}}}}});
+  const p=loadPortal('rsms-teacher.html',{firebase:fb,localStorage:local,sessionStorage:session});
+  try{
+    p.window.RSMS_FB.setSchoolId(SID);
+    const res=await p.window.RSMS_FB.recoverStrandedAttendance();
+    await flush(120);
+    assert.equal(res.added,0,'nothing overwritten');
+    assert.equal(fb.state.schools[SID].attendance[CLASS.replace(/\s+/g,'_')][today].s1.status,'absent',
+      'the database keeps its own record');
+  }finally{ p.close(); }
+});
+
+test('recovery: nothing local means nothing is written', async ()=>{
+  const {school,students,local,session}=fixture();
+  const fb=fakeFirebase({schools:{[SID]:{info:school,students}}});
+  const p=loadPortal('rsms-teacher.html',{firebase:fb,localStorage:local,sessionStorage:session});
+  try{
+    p.window.RSMS_FB.setSchoolId(SID);
+    const before=fb.writes.length;
+    const res=await p.window.RSMS_FB.recoverStrandedData();
+    await flush(100);
+    assert.equal(res.total,0);
+    assert.equal(fb.writes.length,before,'an empty device writes nothing');
+  }finally{ p.close(); }
+});
+
+test('recovery: on the LAN appliance it says there is nothing to recover instead of claiming a push', async ()=>{
+  const {school,students,local,session}=fixture();
+  local['rsms_wf_plans']=JSON.stringify([{id:'wf1',topic:'Fractions',status:'submitted'}]);
+  const fb=fakeFirebase({schools:{[SID]:{info:school,students}}});
+  const p=openTeacher(fb,local,session);
+  try{
+    p.window.RSMS_LOCAL={mode:'lan',schoolId:SID};   /* Firebase writes are disabled here */
+    p.window.RSMS_FB.setSchoolId(SID);
+    const before=fb.writes.length;
+    const res=await p.window.RSMS_FB.recoverStrandedData();
+    await flush(100);
+    assert.equal(res.lan,true,'LAN mode is reported to the caller');
+    assert.equal(res.total,0);
+    assert.equal(fb.writes.length,before,'no write is attempted that the mode would discard');
+  }finally{ p.close(); }
+});

@@ -21,7 +21,11 @@ var PULL_COLLECTIONS = ['students','staff','fees','payments','wallet','audit_log
   'attendance','score_entries','expenses','fee_structures','student_fees',
   'recurring','recurring_schedule','broadcasts','notifications','ct_remarks',
   'fee_schedule','stream_config','portal_pins','clock_logs','assignments',
-  'flw_config','settings'];
+  'flw_config','settings',
+  /* Teacher workflow + early-years ratings: written to the appliance by the
+     portals, but absent from this list the sync engine would never push or
+     pull them, so HOD/VP reviews and progress reports stayed on the LAN. */
+  'wf_plans','wf_notes','wf_exams','progress_ratings'];
 
 var PUSH_BATCH_SIZE = 25;
 
