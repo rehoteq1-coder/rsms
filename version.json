@@ -1,5 +1,5 @@
 {
-  "version": "3.3.34",
-  "built": "2026-12-01T11:59:45+01:00",
-  "note": "Re-sync honesty release. (1) The Re-sync button no longer reports 'Everything saved on this device is already in the school database' when the check itself could not reach the database (stale session, no connection): that failure now shows its own error, so a failed check can never again read as a clean zero. (2) Re-sync now force-checks whatever the class-teacher score grid is holding right now against the cloud and pushes any entries the database is missing (cloud wins on conflicts; nothing already stored is touched), so scores visible on screen can land even when the storage scan finds nothing. (3) A clean zero now says what it means: 'Nothing to push: no saved score records were found on this device', so the next report from a school pinpoints the case immediately."
+  "version": "3.3.35",
+  "built": "2026-12-01T12:24:59+01:00",
+  "note": "Re-sync finds-it release. (1) The device scan now accepts every storage shape scores were ever saved under: this school's id, the legacy no-id shape, and any other id segment; only this school's and legacy shapes are pushed, a different school's id is named in the message and never pushed. (2) The class-teacher Re-sync also force-checks the open score grid, including freshly typed scores that were never saved, building proper records the same way Save does. (3) If it still finds nothing, the message now says what the device holds (checked record count, any score key names), so a zero result pinpoints itself. (4) Save Scores no longer says \"No complete score rows to save\" when the rows are simply already saved: it now says \"Scores are already saved on this device\"."
 }

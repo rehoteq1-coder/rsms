@@ -118,20 +118,31 @@ var RSMS_FB = (function(){
     // Cloud wins on conflicts; nothing already in the database is touched.
     // Returns {writes:[{fbKey,data}],count} without writing anything.
     function recoverLocalScores(schoolId, cloudEntries, extraEntries){
-      var s=_store(); if(!s || !schoolId) return {writes:[],count:0,found:0};
+      var s=_store();
+      var diag={rsmsKeys:0,scoreKeys:[],otherSid:[]};
+      if(!s || !schoolId) return {writes:[],count:0,found:0,diag:diag};
       var cloud=(cloudEntries && typeof cloudEntries==='object' && !Array.isArray(cloudEntries)) ? cloudEntries : {};
-      var sidPat=String(schoolId).replace(/[.*+?^${}()|[\]\\-]/g,'\\$&');
-      var re=new RegExp('^rsms_(?:'+sidPat+'_)?scores_(.+)$');
+      // WIDENED SCAN: a score record may live under this school's id, under
+      // no id at all (older builds), or under a different id segment (a
+      // session that saved while another school id was on file). All three
+      // shapes are found here. Only this school's and legacy shapes are
+      // pushed; a different school's id is reported in the result, never
+      // pushed, so another school's data can never land in this database.
+      var re=new RegExp('^rsms_(.+_)?scores_(.+)$');
       var scoped={}, legacy={}, order=[];
+      diag.rsmsKeys=s.length;
       try{
         for(var i=0;i<s.length;i++){
           var k=s.key(i), m=re.exec(k);
           if(!m) continue;
-          var fbKey=m[1]; if(!fbKey) continue;
+          var fbKey=m[2], mid=m[1]||'';
+          if(!fbKey) continue;
+          if(diag.scoreKeys.length<4) diag.scoreKeys.push(k.length>48?k.slice(0,48)+'\u2026':k);
           var local=null; try{ local=JSON.parse(s.getItem(k)||'null'); }catch(e){ local=null; }
           if(!local || typeof local!=='object' || Array.isArray(local)) continue;
-          if(k.indexOf('rsms_'+schoolId+'_scores_')===0){ if(!scoped[fbKey]) order.push(fbKey); scoped[fbKey]=local; }
-          else { if(legacy[fbKey]===undefined && scoped[fbKey]===undefined) order.push(fbKey); legacy[fbKey]=local; }
+          if(mid===''){ if(legacy[fbKey]===undefined && scoped[fbKey]===undefined) order.push(fbKey); legacy[fbKey]=local; }
+          else if(mid===String(schoolId)+'_'){ if(!scoped[fbKey]) order.push(fbKey); scoped[fbKey]=local; }
+          else { if(diag.otherSid.length<3) diag.otherSid.push(k.length>48?k.slice(0,48)+'\u2026':k); }
         }
       }catch(e){}
       // FORCE-CHECK: entries the portal itself is holding right now (the
@@ -166,7 +177,7 @@ var RSMS_FB = (function(){
         }
         if(added){ writes.push({fbKey:fbKey, data:merged}); count+=added; }
       });
-      return {writes:writes, count:count, found:found};
+      return {writes:writes, count:count, found:found, diag:diag};
     }
     function init(d){ deps.dbRef=(d && d.dbRef) || null; deps.onWriteError=(d && d.onWriteError) || null; errored={}; }
     return { init:init, push:push, remove:remove, pending:pending, flush:flush, noteError:noteError, recoverLocalScores:recoverLocalScores };
@@ -838,12 +849,13 @@ var RSMS_FB = (function(){
   function recoverLocalScores(done, extraEntries){
     if(!_sid || !_db){ if(typeof done==='function') done(0,'RSMS is not signed in to the school database yet. Reopen the portal and sign in, then try again.',0); return; }
     _db.ref('schools/'+_sid+'/score_entries').once('value').then(function(snap){
-      var rec = window.RSMSAutoSync ? RSMSAutoSync.recoverLocalScores(_sid, snap.val() || {}, extraEntries) : {writes:[],count:0,found:0};
+      if(!window.RSMSAutoSync){ if(typeof done==='function') done(0,'The re-sync module did not load on this device. Fully close the app and reopen it, then try Re-sync again.',0,null); return; }
+      var rec = RSMSAutoSync.recoverLocalScores(_sid, snap.val() || {}, extraEntries);
       rec.writes.forEach(function(w){ _write('schools/'+_sid+'/score_entries/'+w.fbKey, w.data); });
       if(rec.count){
         try{ window.dispatchEvent(new CustomEvent('rsms:recovered', {detail:{count:rec.count}})); }catch(e){}
       }
-      if(typeof done==='function') done(rec.count, null, rec.found||0);
+      if(typeof done==='function') done(rec.count, null, rec.found||0, rec.diag||null);
     }).catch(function(e){
       var msg=(e&&(e.message||e.code))||String(e||'');
       try{ console.error('RSMS re-sync could not read the school database:', msg); }catch(_e){}

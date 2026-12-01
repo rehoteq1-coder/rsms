@@ -2261,11 +2261,19 @@ function autoSaveTeacherScores(){
 function resyncLocalRecords(){
   if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
   toast('Checking this device for records not yet in the school database…','info');
-  RSMS_FB.recoverLocalScores(function(count, err, found){
+  RSMS_FB.recoverLocalScores(function(count, err, found, diag){
     if(err){ toast(err+'. Check your internet and try Re-sync again.','error'); return; }
     if(count) toast('Pushed '+count+' saved record(s) from this device to the school database.','success');
     else if(found) toast('Everything saved on this device is already in the school database.','info');
-    else toast('Nothing to push: no saved score records were found on this device for this school.','info');
+    else{
+      var extraMsg='';
+      if(diag){
+        if(diag.otherSid && diag.otherSid.length) extraMsg=' Found score records saved under a different school ID: '+diag.otherSid.join(', ')+'.';
+        else if(diag.scoreKeys && diag.scoreKeys.length) extraMsg=' Score records on this device: '+diag.scoreKeys.join(', ')+' (empty or unreadable).';
+        else extraMsg=' Checked '+diag.rsmsKeys+' record(s) on this device; none are score records.';
+      }
+      toast('Nothing to push: no saved score records for this school.'+extraMsg,'info');
+    }
   });
 }
 window.addEventListener('rsms:sync-state',function(ev){
