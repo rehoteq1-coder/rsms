@@ -1,5 +1,5 @@
 {
-  "version": "3.3.40",
-  "built": "2026-12-01T16:06:00+01:00",
-  "note": "Re-sync honesty part 2: when the re-sync cannot start on a device, the message now says exactly what is missing (which page startup step failed, app version) instead of blaming the connection, and 'Check your internet' is only appended for true reachability failures."
+  "version": "3.3.41",
+  "built": "2026-12-01T16:30:00+01:00",
+  "note": "Teacher sync: Mark Register, lesson plans/notes/exams and assignments now reach the school database. Attendance was saved only on the teacher's device, workflow submissions never appeared in the HOD/VP queues, and assignments were stored double-encoded so the list failed to render."
 }

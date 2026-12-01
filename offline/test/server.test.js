@@ -433,3 +433,63 @@ test('server: staff login account management — list, add, reset PIN, re-login'
     await stopServer(h);
   }
 });
+
+test('server: teacher attendance lands in the LAN database in the shape the portals read back', async function(){
+  /* Mark Register calls RSMS_FB.saveAttendance(cls, date, data). The adapter
+     used to post the whole argument list as one "rows" value, so the LAN
+     server stored a broken string instead of a register. */
+  var db = newDb();
+  var h = await startServer(db);
+  try{
+    await api(h.base, '/api/bootstrap', {method: 'POST', body: {
+      username: 'admin1', displayName: 'Admin', role: 'admin', pin: '1234'
+    }});
+    var cookie = await loginCookie(h.base, 'admin1', '1234');
+    await api(h.base, '/api/setup/bind', {method: 'POST', cookie: cookie,
+      body: {schoolCode: 'X', schoolId: 'x-school'}});
+
+    var adapterText = await (await fetch(h.base + '/adapter.js')).text();
+    assert.ok(adapterText.indexOf("wrapNamed('saveAttendance', 'attendance', true)") !== -1,
+      'saveAttendance is declared as a keyed (cls, date, data) write');
+
+    /* Execute the adapter against a stub FB, capturing what it posts. */
+    var posted = [];
+    var sandbox = {
+      window: {
+        RSMS_LOCAL: {mode: 'lan', schoolId: 'x-school'},
+        RSMS_FB: {
+          __lanPatched: false,
+          warmCache: function(){},
+          saveAttendance: function(cls, date, data){ this._last = {cls: cls, date: date, data: data}; }
+        },
+        location: {pathname: '/rsms-teacher.html', href: ''},
+        localStorage: {getItem: function(){ return null; }, setItem: function(){}, removeItem: function(){}},
+        sessionStorage: {setItem: function(){}, getItem: function(){ return null; }},
+        addEventListener: function(){},
+        console: {log: function(){}, warn: function(){}}
+      },
+      fetch: function(url, opts){
+        posted.push({url: url, body: JSON.parse((opts && opts.body) || '{}')});
+        return Promise.resolve({ok: true, status: 200, json: function(){ return Promise.resolve({collections: {}}); }});
+      },
+      JSON: JSON, Object: Object, Array: Array, String: String, Date: Date,
+      Promise: Promise, setTimeout: function(){}, encodeURIComponent: encodeURIComponent,
+      /* the adapter's IIFE also reads bare globals, not only window.* */
+      localStorage: null, sessionStorage: null,
+      document: {readyState: 'complete', addEventListener: function(){}}
+    };
+    sandbox.localStorage = sandbox.window.localStorage;
+    sandbox.sessionStorage = sandbox.window.sessionStorage;
+    var vm = require('node:vm');
+    vm.createContext(sandbox);
+    vm.runInContext(adapterText, sandbox);
+
+    sandbox.window.RSMS_FB.saveAttendance('JSS 1', '2026-12-01', {s1: {status: 'present'}});
+    var attendancePost = posted.filter(function(p){ return p.url.indexOf('/attendance') !== -1; })[0];
+    assert.ok(attendancePost, 'attendance was posted to the LAN server');
+    assert.deepEqual(attendancePost.body.rows, {cls: 'JSS 1', date: '2026-12-01', data: {s1: {status: 'present'}}},
+      'the register keeps its cls/date/data shape instead of a broken string');
+  } finally {
+    await stopServer(h);
+  }
+});

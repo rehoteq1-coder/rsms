@@ -150,11 +150,22 @@
         postCollection(collection, data);
       };
     };
-    var wrapNamed = function (fnName, collection) {
+    var wrapNamed = function (fnName, collection, keyed) {
       if (typeof fb[fnName] !== 'function') return;
       var original = fb[fnName];
       fb[fnName] = function (data) {
         original.apply(fb, arguments);
+        /* saveAttendance takes (cls, date, data) and namespaces the record
+           itself; posting its three arguments as one "rows" value would
+           store a broken string on the LAN server. Send that shape as the
+           {cls, date, data} map the adapter's collection API expects. */
+        if (keyed) {
+          var args = Array.prototype.slice.call(arguments);
+          if (args.length >= 3) {
+            postCollection(collection, {cls: args[0], date: args[1], data: args[2]});
+            return;
+          }
+        }
         postCollection(collection, data);
       };
     };
@@ -176,7 +187,7 @@
     wrapNamed('saveSchool', 'settings');
     wrapNamed('saveClockLogs', 'clock_logs');
     wrapNamed('saveAssignments', 'assignments');
-    wrapNamed('saveAttendance', 'attendance');
+    wrapNamed('saveAttendance', 'attendance', true);
     wrapNamed('saveFeeSchedule', 'fee_schedule');
     wrapNamed('saveStreamConfig', 'stream_config');
     wrapNamed('saveCTRemarks', 'ct_remarks');
