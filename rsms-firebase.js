@@ -19,6 +19,7 @@ var RSMS_FB = (function(){
   var _db    = null;
   var _ready = false;
   var _sid   = '';       // school ID
+  var _initError = '';   // recorded when init() fails, so re-sync can report it
   var _queue = [];       // pending writes while connecting
   var _listeningSid = ''; // school currently attached to RTDB live listeners
 
@@ -816,7 +817,7 @@ var RSMS_FB = (function(){
         } else { _wireSyncBanner(); }
       }
 
-    }catch(e){ console.warn('RSMS Firebase init failed:', e.message); }
+    }catch(e){ _initError=(e&&e.message)||String(e||''); console.warn('RSMS Firebase init failed:', e.message); }
   }
 
   // ── REAL-TIME LISTENERS ─────────────────────────────────────
@@ -948,7 +949,13 @@ var RSMS_FB = (function(){
   // clean zero); found is how many score entries the device held, so a zero
   // result can say whether anything was actually checked.
   function recoverLocalScores(done, extraEntries){
-    if(!_sid || !_db){ if(typeof done==='function') done(0,'RSMS is not signed in to the school database yet. Reopen the portal and sign in, then try again.',0); return; }
+    if(!_sid || !_db){
+      var why=(typeof firebase==='undefined') ? 'the Firebase SDK did not load on this page'
+              : (_initError ? ('page startup failed: '+_initError)
+              : (_sid ? 'the database connection did not start' : 'this device has no school ID cached'));
+      var stamp=(window.RSMS_APP_VERSION||'unknown');
+      if(typeof done==='function') done(0,'Re-sync could not start on this device: '+why+' (app v'+stamp+'). Fully close the app and reopen it; if it repeats, clear the app storage and sign in again.',0,{startup:true});
+      return; }
     _db.ref('schools/'+_sid+'/score_entries').once('value').then(function(snap){
       if(!window.RSMSAutoSync){ if(typeof done==='function') done(0,'The re-sync module did not load on this device. Fully close the app and reopen it, then try Re-sync again.',0,null); return; }
       var rec = RSMSAutoSync.recoverLocalScores(_sid, snap.val() || {}, extraEntries);
@@ -960,7 +967,7 @@ var RSMS_FB = (function(){
     }).catch(function(e){
       var msg=(e&&(e.message||e.code))||String(e||'');
       try{ console.error('RSMS re-sync could not read the school database:', msg); }catch(_e){}
-      if(typeof done==='function') done(0, 'Could not reach the school database to check ('+(msg||'no connection')+')', 0);
+      if(typeof done==='function') done(0, 'Could not reach the school database to check ('+(msg||'no connection')+')', 0, {unreachable:true});
     });
   }
 

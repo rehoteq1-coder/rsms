@@ -524,7 +524,7 @@ select.fi option { background: var(--card); color: var(--t1); }
 <script src="rsms-ai-units.js"></script>
 <script src="rsms-plan-guard.js"></script>
 <script>
-window.RSMS_APP_VERSION='3.3.39';
+window.RSMS_APP_VERSION='3.3.40';
 /* The portal pages do not load rsms-pwa.js, so the update banner never
    reached signed-in teachers. Re-sync and this stamp guarantee here that
    the device is on the current release before version-sensitive work. */
@@ -2305,7 +2305,7 @@ function _resyncCollectPush(){
   if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
   toast('Checking this device for records not yet in the school database…','info');
   RSMS_FB.recoverLocalScores(function(count, err, found, diag){
-    if(err){ toast(err+'. Check your internet and try Re-sync again.','error'); return; }
+    if(err){ toast(err+((diag&&diag.unreachable)?'. Check your internet and try Re-sync again.':''),'error'); return; }
     if(count) toast('Pushed '+count+' saved record(s) from this device to the school database.','success');
     else if(found) toast('Everything saved on this device is already in the school database.','info');
     else{
