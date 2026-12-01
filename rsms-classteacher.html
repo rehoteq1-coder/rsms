@@ -2626,10 +2626,29 @@ function autoSaveTeacherScores(){
 }
 function resyncLocalRecords(){
   if(typeof RSMS_FB==='undefined'||typeof RSMS_FB.recoverLocalScores!=='function'){toast('Re-sync is unavailable on this page.','error');return;}
-  toast('Checking this device for records not yet in the school database…','info');
-  RSMS_FB.recoverLocalScores(function(count){
-    toast(count?('Pushed '+count+' saved record(s) from this device to the school database.'):'Everything saved on this device is already in the school database.',count?'success':'info');
-  });
+  // Force-check: whatever the score grid is holding right now joins the
+  // re-sync even when the storage scan finds nothing, so scores shown on
+  // screen can always be checked against the school database.
+  var extra=null;
+  try{
+    if(ctScoreActive && ctScoreRows){
+      var c=ctScoreActive, entries={}, any=false, ids=Object.keys(ctScoreRows);
+      for(var i=0;i<ids.length;i++){
+        var row=ctScoreRows[ids[i]];
+        if(row && row.record){ entries[row.key]=row.record; any=true; }
+      }
+      if(any){
+        var fbKey=c.cls.replace(/\s+/g,'_')+'_'+c.term.replace(/\s+/g,'_')+'_'+c.sess.replace('/','_');
+        extra={}; extra[fbKey]=entries;
+      }
+    }
+  }catch(e){}
+  RSMS_FB.recoverLocalScores(function(count, err, found){
+    if(err){ toast(err+'. Check your internet and try Re-sync again.','error'); return; }
+    if(count) toast('Pushed '+count+' saved record(s) from this device to the school database.','success');
+    else if(found) toast('Everything saved on this device is already in the school database.','info');
+    else toast('Nothing to push: no saved score records were found on this device for this school.','info');
+  }, extra);
 }
 window.addEventListener('rsms:sync-state',function(ev){
   var n=(ev&&ev.detail&&ev.detail.pending)||0;

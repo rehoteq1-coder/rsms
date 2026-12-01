@@ -117,8 +117,8 @@ var RSMS_FB = (function(){
     // LOCAL RECOVERY: push locally-held score records the cloud is missing.
     // Cloud wins on conflicts; nothing already in the database is touched.
     // Returns {writes:[{fbKey,data}],count} without writing anything.
-    function recoverLocalScores(schoolId, cloudEntries){
-      var s=_store(); if(!s || !schoolId) return {writes:[],count:0};
+    function recoverLocalScores(schoolId, cloudEntries, extraEntries){
+      var s=_store(); if(!s || !schoolId) return {writes:[],count:0,found:0};
       var cloud=(cloudEntries && typeof cloudEntries==='object' && !Array.isArray(cloudEntries)) ? cloudEntries : {};
       var sidPat=String(schoolId).replace(/[.*+?^${}()|[\]\\-]/g,'\\$&');
       var re=new RegExp('^rsms_(?:'+sidPat+'_)?scores_(.+)$');
@@ -134,18 +134,39 @@ var RSMS_FB = (function(){
           else { if(legacy[fbKey]===undefined && scoped[fbKey]===undefined) order.push(fbKey); legacy[fbKey]=local; }
         }
       }catch(e){}
-      var writes=[], count=0;
+      // FORCE-CHECK: entries the portal itself is holding right now (the
+      // loaded score grid) join the scan even when no matching storage key
+      // exists, so data a device is showing can always be checked against
+      // the school database. Cloud still wins: only entries the database is
+      // missing are pushed, nothing already stored is touched.
+      try{
+        if(extraEntries && typeof extraEntries==='object' && !Array.isArray(extraEntries)){
+          for(var xk in extraEntries){
+            if(!Object.prototype.hasOwnProperty.call(extraEntries,xk)) continue;
+            if(!xk) continue;
+            var x=extraEntries[xk];
+            if(!x || typeof x!=='object' || Array.isArray(x)) continue;
+            if(scoped[xk]===undefined && legacy[xk]===undefined) order.push(xk);
+            var base=Object.assign({}, legacy[xk]||{}, scoped[xk]||{});
+            for(var ek in x){ if(Object.prototype.hasOwnProperty.call(x,ek)) base[ek]=x[ek]; }
+            scoped[xk]=base; legacy[xk]=undefined;
+          }
+        }
+      }catch(e){}
+      var writes=[], count=0, found=0;
       order.forEach(function(fbKey){
         var local = scoped[fbKey] || legacy[fbKey];
+        if(!local) return;
+        for(var ek in local){ if(Object.prototype.hasOwnProperty.call(local,ek)) found++; }
         var c = (cloud[fbKey] && typeof cloud[fbKey]==='object') ? cloud[fbKey] : null;
         var merged=null, added=0;
-        for(var ek in local){
-          if(!Object.prototype.hasOwnProperty.call(local, ek)) continue;
-          if(!c || !Object.prototype.hasOwnProperty.call(c, ek)){ if(!merged) merged=Object.assign({}, c||{}); merged[ek]=local[ek]; added++; }
+        for(var ek2 in local){
+          if(!Object.prototype.hasOwnProperty.call(local, ek2)) continue;
+          if(!c || !Object.prototype.hasOwnProperty.call(c, ek2)){ if(!merged) merged=Object.assign({}, c||{}); merged[ek2]=local[ek2]; added++; }
         }
         if(added){ writes.push({fbKey:fbKey, data:merged}); count+=added; }
       });
-      return {writes:writes, count:count};
+      return {writes:writes, count:count, found:found};
     }
     function init(d){ deps.dbRef=(d && d.dbRef) || null; deps.onWriteError=(d && d.onWriteError) || null; errored={}; }
     return { init:init, push:push, remove:remove, pending:pending, flush:flush, noteError:noteError, recoverLocalScores:recoverLocalScores };
@@ -809,16 +830,25 @@ var RSMS_FB = (function(){
     }).catch(function(){});
   }
   // Manual re-sync (portal Re-sync button): re-checks the database now.
-  function recoverLocalScores(done){
-    if(!_sid || !_db){ if(typeof done==='function') done(0); return; }
+  // Manual re-sync (portal Re-sync button): re-checks the database now.
+  // done(count, error, found): error is a short human message when the
+  // database could not be read at all (a failed check must never read as a
+  // clean zero); found is how many score entries the device held, so a zero
+  // result can say whether anything was actually checked.
+  function recoverLocalScores(done, extraEntries){
+    if(!_sid || !_db){ if(typeof done==='function') done(0,'RSMS is not signed in to the school database yet. Reopen the portal and sign in, then try again.',0); return; }
     _db.ref('schools/'+_sid+'/score_entries').once('value').then(function(snap){
-      var rec = window.RSMSAutoSync ? RSMSAutoSync.recoverLocalScores(_sid, snap.val() || {}) : {writes:[],count:0};
+      var rec = window.RSMSAutoSync ? RSMSAutoSync.recoverLocalScores(_sid, snap.val() || {}, extraEntries) : {writes:[],count:0,found:0};
       rec.writes.forEach(function(w){ _write('schools/'+_sid+'/score_entries/'+w.fbKey, w.data); });
       if(rec.count){
         try{ window.dispatchEvent(new CustomEvent('rsms:recovered', {detail:{count:rec.count}})); }catch(e){}
       }
-      if(typeof done==='function') done(rec.count);
-    }).catch(function(){ if(typeof done==='function') done(0); });
+      if(typeof done==='function') done(rec.count, null, rec.found||0);
+    }).catch(function(e){
+      var msg=(e&&(e.message||e.code))||String(e||'');
+      try{ console.error('RSMS re-sync could not read the school database:', msg); }catch(_e){}
+      if(typeof done==='function') done(0, 'Could not reach the school database to check ('+(msg||'no connection')+')', 0);
+    });
   }
 
   // ── SYNC BANNER ─────────────────────────────────────────
