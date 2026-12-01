@@ -1,5 +1,5 @@
 {
-  "version": "3.3.46",
-  "built": "2026-12-01T20:35:00+01:00",
-  "note": "Gateway login fix: the login page had shipped the auth SDK script tag unclosed since v3.3.22, so the functions SDK never loaded, the PIN verifier never ran and every PIN failed under the strict rules. Tag closed, the verifier now loads on demand as a safety net, the Enter key in the PIN field works again (it threw a syntax error since the gateway release), favicon 404 silenced."
+  "version": "3.3.47",
+  "built": "2026-12-02T00:23:27+01:00",
+  "note": "Resync/forward fix: the CT forward to the HOD wrote fire-and-forget, so a refused write still showed 'Results forwarded' with no retry; it now goes through the shared queued write path and the toast tells the truth (sent vs held until connected). Fresh-device identity fix: the strict rules deny the signed-out staff read, so the 'Which Class Teacher are you?' picker showed 'No staff found' and teachers who continued without a name had no class attached (forward refused 'Class not set'). A new gateway callable now serves the picker server-side with only id, name and class."
 }

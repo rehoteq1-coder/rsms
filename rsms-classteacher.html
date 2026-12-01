@@ -531,7 +531,7 @@ select.fi option { background: var(--card); color: var(--t1); }
 <script src="rsms-firebase.js"></script>
 <script src="rsms-plan-guard.js"></script>
 <script>
-window.RSMS_APP_VERSION='3.3.46';
+window.RSMS_APP_VERSION='3.3.47';
 /* The portal pages do not load rsms-pwa.js, so the update banner never
    reached signed-in staff. This stamp + guard keep the device on the
    current release before version-sensitive work such as Re-sync.
@@ -3048,9 +3048,22 @@ function savePipelineCT(p){
   var json=JSON.stringify(p);
   localStorage.setItem('rsms_result_pipeline',json);
   if(id) localStorage.setItem('rsms_'+id+'_result_pipeline',json);
-  if(id&&typeof firebase!=='undefined'){
-    try{ firebase.database().ref('schools/'+id+'/result_pipeline').set(p); }catch(e){}
+  // The forward must never die silently: a "sent" toast on a write the rules
+  // refused left the HOD waiting while the teacher believed it had gone
+  // through. Route through the shared module, which queues the write when
+  // the connection is down and records failures in the outbox, and report
+  // honestly which of the two happened.
+  if(typeof RSMS!=='undefined'&&typeof RSMS.saveResultPipeline==='function'){
+    try{ return RSMS.saveResultPipeline(p); }catch(e){}
   }
+  if(id&&typeof firebase!=='undefined'){
+    try{
+      var st='sent';
+      firebase.database().ref('schools/'+id+'/result_pipeline').set(p,function(err){ if(err){st='queued';} });
+      return st;
+    }catch(e){ return 'queued'; }
+  }
+  return 'queued';
 }
 
 function checkCTReadiness(cls,term){
@@ -3102,9 +3115,13 @@ function submitCTForward(){
   p[cls][term+'_ct_note']=note;
   p[cls][term+'_ct_submitted_at']=new Date().toISOString();
   p[cls][term+'_ct_name']=ME&&ME.name?ME.name:'Class Teacher';
-  savePipelineCT(p);
+  var pushState=savePipelineCT(p);
   document.getElementById('m-ct-forward').style.display='none';
-  toast('Results forwarded to HOD ✅','success');
+  if(pushState==='queued'){
+    toast('Forward saved on this device. It will reach the HOD as soon as this device connects.','warn');
+  }else{
+    toast('Results forwarded to HOD \u2705','success');
+  }
   });
 }
 

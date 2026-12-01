@@ -1721,6 +1721,43 @@ function buildIdentityStep(){
 
   ALL_IDENTITY_ITEMS=items;
   renderIdentityList(items);
+  // The strict rules deny the signed-out staff/students read, so a device
+  // without a cached list used to dead-end here ("No staff found"), and a
+  // teacher who then continued without a name reached the portal with no
+  // class attached. The gateway callable serves the picker server-side with
+  // only the fields it needs, so a clean device now still gets the list.
+  if(!items.length && !(window.RSMS_LOCAL && window.RSMS_LOCAL.mode==='lan') && sid2){
+    gatewayIdentityFetch(role, sid2);
+  }
+}
+
+// Fetch the minimal identity list (id, name, class) from the gateway when the
+// browser cannot read it directly. Results land in a scoped cache so the
+// picker also works on the next load while offline, and are rendered only if
+// the visitor is still on this step and has not already picked a name.
+function gatewayIdentityFetch(role, sid2){
+  try{
+    var cached=localStorage.getItem('rsms_'+sid2+'_identitylist_'+role);
+    if(cached){
+      var arr=JSON.parse(cached||'[]');
+      if(arr&&arr.length){ ALL_IDENTITY_ITEMS=arr; renderIdentityList(arr); return; }
+    }
+  }catch(e){}
+  var call=null;
+  try{
+    if(typeof firebase!=='undefined'&&firebase.functions){
+      call=firebase.functions().httpsCallable('gatewayIdentityList');
+    }
+  }catch(eF){ call=null; }
+  if(!call) return;
+  call({schoolId:sid2, role:role}).then(function(res){
+    var items=(res&&res.data&&res.data.items)||[];
+    if(!items.length) return; // keep the "no names found" state
+    try{ localStorage.setItem('rsms_'+sid2+'_identitylist_'+role, JSON.stringify(items)); }catch(eS){}
+    if(STATE.role!==role) return; // the visitor moved on to another role
+    ALL_IDENTITY_ITEMS=items;
+    if(!selectedPersonId) renderIdentityList(items);
+  }).catch(function(){ /* the local fallback state stays as is */ });
 }
 
 function renderIdentityList(items){
@@ -2037,7 +2074,7 @@ function hideLoadingState(){
 /* Version badge: the landing page always names the exact build it is
    running, and flags a mismatch with the live release instead of hiding
    it. A stale cached page announces itself next to the Update banner. */
-window.RSMS_APP_VERSION='3.3.46';
+window.RSMS_APP_VERSION='3.3.47';
 (function(){
   var el=document.getElementById('rsms-version-badge');
   var local=window.RSMS_APP_VERSION||'';

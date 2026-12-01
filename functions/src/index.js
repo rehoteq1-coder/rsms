@@ -1093,6 +1093,54 @@ exports.verifyGatewayPin = https.onCall({maxInstances: 10}, function(request){
 });
 
 // ── SUPERADMIN PASSWORD VERIFICATION ────────────────────────
+// ── GATEWAY IDENTITY LIST ───────────────────────────────────
+// The login's identity step ("Which Class Teacher are you?") used to read
+// schools/$schoolId/staff straight from the database while the visitor is
+// still signed out. The strict rules deny that read (they must: a staff
+// record carries contacts, pay and portal state), so a device without a
+// cached list showed "No staff found", and teachers who continued without
+// picking a name reached the portal with no class attached — their remarks
+// saved locally but the forward to the HOD refused with "Class not set".
+// This callable serves ONLY the fields the picker needs: id, name and the
+// class assignment. No emails, phones, pay or portal state leave the box.
+exports.gatewayIdentityList = https.onCall({maxInstances: 10}, function(request){
+  var data = callableData(request);
+  var schoolId = cleanText(data.schoolId, 160);
+  var role = cleanText(data.role, 40).toLowerCase();
+  if(!schoolId || !role){
+    throw new https.HttpsError('invalid-argument', 'schoolId and role are required.');
+  }
+  if(['classteacher','teacher','student','parent'].indexOf(role) < 0){
+    throw new https.HttpsError('invalid-argument', 'That role has no identity picker.');
+  }
+  var wantStaff = (role === 'classteacher' || role === 'teacher');
+  var base = 'schools/' + schoolId + (wantStaff ? '/staff' : '/students');
+  return database().ref(base).once('value').then(function(snap){
+    var rows = snap.val() || {};
+    var items = [];
+    Object.keys(rows).forEach(function(key){
+      var rec = rows[key];
+      if(!rec || typeof rec !== 'object') return;
+      var r = String(rec.role || '').toLowerCase();
+      if(role === 'classteacher' && !(r.indexOf('class teacher') > -1 || r.indexOf('classteacher') > -1)) return;
+      if(role === 'teacher' && !(r.indexOf('teacher') > -1 || r.indexOf('subject') > -1)) return;
+      var name = cleanText(rec.name || ((rec.surname || '') + ' ' + (rec.firstname || '')), 120);
+      if(!name) return;
+      var item = { id: String(key).slice(0, 120), name: name };
+      var mc = rec.myClass || rec.class;
+      if(mc) item.myClass = cleanText(mc, 80);
+      if(!wantStaff){
+        if(rec.class) item.class = cleanText(rec.class, 80);
+        if(rec.reg) item.reg = cleanText(rec.reg, 60);
+      }
+      if(items.length < 800) items.push(item);
+    });
+    return { ok: true, role: role, items: items };
+  }).catch(function(){
+    throw new https.HttpsError('internal', 'The identity list could not be read. Try again.');
+  });
+});
+
 // The superadmin panel and the Control Centre used to read
 // config/superadmin_hash straight from the database and compare it in the
 // browser. The strict database rules now keep config/* superadmin-only,
