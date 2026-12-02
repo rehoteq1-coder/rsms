@@ -1132,9 +1132,17 @@ function waitForStaffSession(attempt){
     return;
   }
   if(attempt===8){ setStaffLoginBusy(true,'Checking your account...'); }
-  if(attempt>=60){
+  /* The role claims are stamped by the server shortly after sign-in. While we
+     wait, force a token refresh every few seconds so the rebuilt session can
+     pick them up (60s window instead of the old 15s). */
+  if(RSMS_FB&&typeof RSMS_FB.refreshAuthClaims==='function'
+     &&(attempt===20||attempt===60||attempt===120||attempt===180)){
+    RSMS_FB.refreshAuthClaims();
+  }
+  if(attempt===60){ setStaffLoginBusy(true,'Still confirming your role...'); }
+  if(attempt>=240){
     setStaffLoginBusy(false,'');
-    toast('Your account signed in, but its portal role could not be confirmed. Contact your administrator.','error');
+    toast('Your account signed in, but its portal role could not be confirmed. Contact your administrator, or sign in with your school PIN.','error');
     return;
   }
   setTimeout(function(){waitForStaffSession(attempt+1);},250);
@@ -1165,7 +1173,11 @@ function emailLogin(){
     try{
       var _mSid=(window.STATE&&STATE.school&&STATE.school.schoolId)||_lsid();
       if(_mSid){
-        ensureStaffMirrorHttp(_mSid).catch(function(){
+        ensureStaffMirrorHttp(_mSid).then(function(){
+          /* The re-stamp landed after sign-in: force one token refresh so the
+             session rebuilds with the new role claims (onIdTokenChanged). */
+          try{ if(typeof RSMS_FB!=='undefined'&&typeof RSMS_FB.refreshAuthClaims==='function') RSMS_FB.refreshAuthClaims(); }catch(eRef){}
+        }).catch(function(){
           try{ if(typeof firebase!=='undefined'&&firebase.functions){
             firebase.functions().httpsCallable('ensureStaffMirror')({schoolId:_mSid}).catch(function(){});
           } }catch(eM2){}
@@ -2135,7 +2147,7 @@ function hideLoadingState(){
 /* Version badge: the landing page always names the exact build it is
    running, and flags a mismatch with the live release instead of hiding
    it. A stale cached page announces itself next to the Update banner. */
-window.RSMS_APP_VERSION='3.3.52';
+window.RSMS_APP_VERSION='3.3.53';
 (function(){
   var el=document.getElementById('rsms-version-badge');
   var local=window.RSMS_APP_VERSION||'';
