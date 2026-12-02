@@ -1,5 +1,5 @@
 {
-  "version": "3.3.49",
-  "built": "2026-12-02T14:32:30+01:00",
-  "note": "v3.3.49: identity picker + mirror repair load without the App Check dependency (direct HTTPS, SDK fallback)"
+  "version": "3.3.50",
+  "built": "2026-12-02T15:55:00+01:00",
+  "note": "v3.3.50: the landing page (index.html) now runs the gateway login: identity list and PIN verify over direct HTTPS with SDK fallback, PIN step always enforced, version badge on the landing"
 }

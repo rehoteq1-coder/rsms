@@ -763,6 +763,8 @@ body{background:var(--bg);min-height:100vh;font-family:var(--sans);}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
 <script src="rsms-config.js"></script>
 <script src="rsms-firebase.js"></script>
 <script src="rsms-brand.js"></script>
@@ -1763,6 +1765,54 @@ function _fetchRosterIntoCache(cb){
 var ALL_IDENTITY_ITEMS=[];
 var selectedPersonId=null;
 
+/* v3.3.50: the gateway identity list no longer depends on the Firebase SDK.
+   The SDK waits for an App Check token before it sends a callable; on a device
+   where the reCAPTCHA Enterprise exchange fails (school Wi-Fi that filters
+   google.com, a flagged browser, a slow first token), that wait never ends and
+   the picker stays empty. This callable is public by design — it serves only
+   names and classes to a signed-out gateway — so a plain HTTPS POST with no
+   token dependency loads the list in every case, and the SDK route stays as
+   the fallback. */
+function gatewayIdentityFetch(role, sid2, done){
+  try{
+    var cached=localStorage.getItem('rsms_'+sid2+'_identitylist_'+role);
+    if(cached){
+      var arr=JSON.parse(cached||'[]');
+      if(arr&&arr.length){ ALL_IDENTITY_ITEMS=arr; renderIdentityList(arr); return; }
+    }
+  }catch(e){}
+  var gatewayIdentityHttp=function(){
+    return fetch('https://us-central1-rsms-a84ff.cloudfunctions.net/gatewayIdentityList',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({data:{schoolId:sid2, role:role}})
+    }).then(function(r){
+      if(!r.ok) throw new Error('gateway identity HTTP '+r.status);
+      return r.json();
+    });
+  };
+  var applyIdentityItems=function(items){
+    if(!items.length){ if(done)done(); return; } // keep the "no names found" state
+    try{ localStorage.setItem('rsms_'+sid2+'_identitylist_'+role, JSON.stringify(items)); }catch(eS){}
+    if(STATE.role!==role){ return; } // the visitor moved on to another role
+    ALL_IDENTITY_ITEMS=items;
+    renderIdentityList(items);
+  };
+  var gatewayIdentitySdk=function(){
+    try{
+      if(typeof firebase!=='undefined'&&firebase.functions){
+        firebase.functions().httpsCallable('gatewayIdentityList')({schoolId:sid2, role:role})
+          .then(function(res){ applyIdentityItems((res&&res.data&&res.data.items)||[]); })
+          .catch(function(){ if(done)done(); });
+      } else { if(done)done(); }
+    }catch(eF){ if(done)done(); }
+  };
+  if(typeof fetch!=='function'){ gatewayIdentitySdk(); return; }
+  gatewayIdentityHttp().then(function(out){
+    applyIdentityItems((out&&out.result&&out.result.items)||(out&&out.items)||[]);
+  }).catch(gatewayIdentitySdk);
+}
+
 function buildIdentityStep(){
   var role=STATE.role;
   var title='',sub='';
@@ -1804,10 +1854,16 @@ function buildIdentityStep(){
   renderIdentityList(items);
   // Nothing cached and the list is empty: fetch the roster once, then rebuild.
   var rosterRole=(role==='classteacher'||role==='teacher')?'staff':((role==='student'||role==='parent')?'students':null);
-  if(rosterRole&&!items.length&&!buildIdentityStep._fetched){
-    buildIdentityStep._fetched=true;
-    _fetchRosterIntoCache(function(){
-      if(STATE.role===role) buildIdentityStep();
+  if(rosterRole&&!items.length){
+    var sid2='';
+    try{ sid2=(JSON.parse(localStorage.getItem('rsms_school')||'{}')||{}).schoolId||''; }catch(eSid){}
+    gatewayIdentityFetch(role, sid2, function(){
+      if(!buildIdentityStep._dbtried){
+        buildIdentityStep._dbtried=true;
+        _fetchRosterIntoCache(function(){
+          if(STATE.role===role) buildIdentityStep();
+        });
+      }
     });
   }
 }
@@ -1952,36 +2008,17 @@ function doLogin(){
   } else if(sRec&&sRec.pin){ sPin=sRec.pin; }
   else if(pers.pin){ sPin=pers.pin; }
   STATE._expectedPin=sPin;
-  if(['student','parent'].indexOf(STATE.role)>=0 && !sPin){
-    toast('No access PIN set for this student yet. Ask the school admin to issue one from the Admin portal.','error');
-    return;
-  }
-  // Server fallback: on a fresh phone the local cache may not hold the
-  // person's PIN yet, so ask the live database before unlocking.
-  var sid='';
-  try{ sid=(JSON.parse(localStorage.getItem('rsms_school')||'{}')||{}).schoolId||''; }catch(e){}
-  if(!sPin && sid && typeof firebase!=='undefined' && firebase.database && firebase.apps && firebase.apps.length){
-    var pinRef=(['admin','hod','vp','bursar','principal','hm'].indexOf(STATE.role)>=0)
-      ? firebase.database().ref('schools/'+sid+'/portal_pins/'+(STATE.role==='hm'?'principal':STATE.role))
-      : (pers.id?firebase.database().ref('schools/'+sid+'/staff/'+pers.id+'/pin'):null);
-    if(pinRef){
-      pinRef.once('value').then(function(snap){
-        var p=snap.val();
-        if(p){ STATE._expectedPin=p; goToStep(4); } else { enterPortal(); }
-      }).catch(function(){ enterPortal(); });
-      return;
-    }
-  }
-  if(sPin){ goToStep(4); } else { enterPortal(); }
+  // v3.3.50: the gateway verifies the PIN server-side, so the PIN step always
+  // shows. A missing local PIN never skips the lock: the old path entered the
+  // portal with no session when the live pin read failed under the strict rules.
+  goToStep(4);
 }
 
 function enterPortal(){
   window.location.href=STATE._pendingPortal||(PORTAL_MAP[STATE.role]||'rsms-admin.html');
 }
 
-function checkPIN(){
-  var ent=(document.getElementById('pin-input')||{value:''}).value.trim();
-  if(!ent){toast('Enter your PIN','error');return;}
+function localPINCheck(ent){
   if(ent===STATE._expectedPin){
     document.getElementById('pin-input').value='';
     enterPortal();
@@ -1991,6 +2028,86 @@ function checkPIN(){
     if(inp){inp.value='';inp.style.borderColor='#ef4444';
       setTimeout(function(){inp.style.borderColor='';},1500);}
   }
+}
+/* v3.3.50: the gateway PIN check. The direct HTTPS POST has no App Check
+   dependency; the SDK callable stays as the fallback, and the local comparison
+   is the last resort so no school is locked out if the service is down. */
+function gatewayPINCheck(ent){
+  var pinBody=function(){
+    return {data:{schoolId:(STATE.school&&STATE.school.schoolId)||'', role:STATE.role, pin:ent,
+      staffKey:(STATE.person&&STATE.person.id)||selectedPersonId||''}};
+  };
+  var startSession=function(tok){
+    firebase.auth().signInWithCustomToken(tok).then(function(){
+      // The signed token is a real sign-in: drop the pinAuth marker so the
+      // portal adopts the claims instead of treating them as a stale account.
+      try{
+        var s=JSON.parse(sessionStorage.getItem('rsms_user')||'{}');
+        if(s&&s.pinAuth){ delete s.pinAuth; s.gatewayAuth=true;
+          sessionStorage.setItem('rsms_user',JSON.stringify(s)); }
+      }catch(e){}
+      try{ sessionStorage.removeItem('rsms_insecure_session'); }catch(eCl){}
+      document.getElementById('pin-input').value='';
+      enterPortal();
+    }).catch(function(eSig){
+      // The cloud already accepted the PIN: entering on the local check now
+      // would run the portal with no signed-in session, and every save would
+      // then fail against the rules while the UI looks fine. Say so and let
+      // them retry instead.
+      try{ document.getElementById('pin-input').value=''; }catch(eIn){}
+      toast('PIN accepted, but the secure session failed to start. Check your connection and try again.','error');
+    });
+  };
+  var verifySdk=function(){
+    try{
+      if(typeof firebase!=='undefined'&&firebase.functions){
+        firebase.functions().httpsCallable('verifyGatewayPin')(pinBody().data)
+          .then(function(res){
+            var tok=res&&res.data&&res.data.token;
+            if(!tok){ localPINCheck(ent); return; }
+            startSession(tok);
+          })
+          .catch(function(err){
+            var code=(err&&err.code)||'';
+            var msg=(err&&err.message)||'';
+            if(code.indexOf('resource-exhausted')>-1||msg.indexOf('Too many failed attempts')>-1){
+              toast('Too many failed attempts. Wait a few minutes and try again.','error');
+              var inp2=document.getElementById('pin-input'); if(inp2)inp2.value='';
+              return;
+            }
+            if(code.indexOf('functions/not-found')>-1||code.indexOf('functions/unavailable')>-1||
+               code.indexOf('functions/internal')>-1||code.indexOf('functions/deadline')>-1){
+              try{ sessionStorage.setItem('rsms_insecure_session','1'); }catch(eF2){}
+              toast('Secure session unavailable. RSMS will work locally; saves stay on this device until it can connect.','warn');
+              localPINCheck(ent); return;
+            }
+            localPINCheck(ent);
+          });
+      } else { localPINCheck(ent); }
+    }catch(eG){ localPINCheck(ent); }
+  };
+  try{
+    if(typeof firebase==='undefined'||!firebase.apps||!firebase.apps.length||
+       typeof firebase.auth!=='function'){ verifySdk(); return; }
+    if(typeof fetch!=='function'){ verifySdk(); return; }
+    fetch('https://us-central1-rsms-a84ff.cloudfunctions.net/verifyGatewayPin',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(pinBody())
+    }).then(function(r){
+      if(!r.ok) throw new Error('gateway pin HTTP '+r.status);
+      return r.json();
+    }).then(function(out){
+      var tok=out&&out.result&&out.result.token;
+      if(!tok){ verifySdk(); return; }
+      startSession(tok);
+    }).catch(verifySdk);
+  }catch(e){ verifySdk(); }
+}
+function checkPIN(){
+  var ent=(document.getElementById('pin-input')||{value:''}).value.trim();
+  if(!ent){toast('Enter your PIN','error');return;}
+  gatewayPINCheck(ent);
 }
 function showLoadingState(){
   var el=document.getElementById('school-auto-msg');
@@ -2661,5 +2778,21 @@ function rsmsOwnerAvatarUrl(){
 </script>
 
 <script src="rsms-pw-toggle.js" defer></script>
+<style>.version-badge{position:fixed;bottom:6px;right:12px;font-size:.68rem;color:rgba(255,255,255,.42);z-index:20;font-weight:600;pointer-events:none;}.version-badge.stale{color:#f5c04a;pointer-events:auto;}</style>
+<div id="rsms-version-badge" class="version-badge"></div>
+<script>
+window.RSMS_APP_VERSION='3.3.50';
+(function(){
+  var el=document.getElementById('rsms-version-badge');
+  var local=window.RSMS_APP_VERSION||'';
+  function show(t,stale){el.textContent=t;el.classList.toggle('stale',!!stale);}
+  if(local)show('v'+local);
+  fetch('version.json?r='+Date.now()).then(function(r){return r.json();}).then(function(j){
+    var live=j&&j.version?j.version:'';
+    if(live&&local&&live!==local)show('v'+local+' here \u2022 live v'+live,true);
+    else if(live&&!local)show('v'+live);
+  }).catch(function(){});
+})();
+</script>
 </body>
 </html>
