@@ -904,6 +904,11 @@ window.RSMS_DB = {
     <input class="fi" id="stf-search" placeholder="&#128269; Search staff..." oninput="renderStaff()" style="height:42px;"/>
   </div>
   <div id="staff-list"></div>
+  <div class="card" id="ct-alloc-card" style="margin-top:14px;">
+    <div style="font-weight:800;font-size:.95rem;margin-bottom:4px;">&#127979; Class teachers — JSS 1 to SS 3</div>
+    <div style="font-size:.78rem;color:var(--t3,#666);margin-bottom:10px;">Who is attached to each secondary class. Pick a staff name to assign or change; assigning clears the class from anyone else holding it.</div>
+    <div id="ct-alloc-rows"></div>
+  </div>
 </div>
 
 <!-- ════ BROADCAST ════ -->
@@ -2811,6 +2816,37 @@ function emailClassResults(){
 // ── STAFF ──────────────────────────────────────────────
 var editStaffId=null;
 
+// ── Class-teacher allocation panel (JSS 1 – SS 3, Dec 2 2026) ──────────
+var SEC_CT_CLASSES=['JSS 1','JSS 2','JSS 3','SS 1 Science','SS 1 Commercial','SS 1 Art','SS 2 Science','SS 2 Commercial','SS 2 Art','SS 3 Science','SS 3 Commercial','SS 3 Art'];
+function _ctNrm(v){ return String(v||'').trim().replace(/\s+/g,' ').toLowerCase(); }
+function renderCTPanel(){
+  var rows=document.getElementById('ct-alloc-rows'); if(!rows) return;
+  var all=getStaff();
+  var html='';
+  SEC_CT_CLASSES.forEach(function(cls){
+    var holders=[];
+    all.forEach(function(s,i){ if(s && _ctNrm(s.myClass)===_ctNrm(cls)) holders.push({i:i,s:s}); });
+    var names=holders.map(function(h){ return (h.s.name||('Staff '+(h.i+1)))+(h.s.subjects?' — '+String(h.s.subjects).trim():''); }).join('; ')
+      || '<span style="color:var(--t4,#999);">No class teacher attached</span>';
+    var opts='<option value="">— assign —</option>';
+    all.forEach(function(s,i){ if(s&&s.name) opts+='<option value="'+i+'">'+s.name+(s.role?' ('+s.role+')':'')+'</option>'; });
+    html+='<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line2,#eee);flex-wrap:wrap;">'+
+      '<div style="min-width:110px;font-weight:700;font-size:.85rem;">'+cls+'</div>'+
+      '<div style="flex:1;min-width:180px;font-size:.8rem;">'+names+'</div>'+
+      '<select onchange="assignSecondaryCT(\''+cls+'\',this.value)" style="max-width:220px;font-size:.8rem;padding:6px 8px;">'+opts+'</select>'+
+      '</div>';
+  });
+  rows.innerHTML=html;
+}
+function assignSecondaryCT(cls,idx){
+  var all=getStaff();
+  var i=parseInt(idx,10); if(isNaN(i)||!all[i]){ return; }
+  var cleared=[];
+  all.forEach(function(s,j){ if(j!==i && s && _ctNrm(s.myClass)===_ctNrm(cls)){ s.myClass=''; cleared.push(s.name||'staff'); } });
+  all[i].myClass=cls;
+  saveStaff(all); renderStaff(); renderCTPanel();
+  toast(cleared.length?('✅ '+all[i].name+' attached to '+cls+' (cleared from: '+cleared.join(', ')+')'):('✅ '+all[i].name+' attached to '+cls),'success');
+}
 function renderStaff(){
   var allStaff=getStaff();
   var filterRole=(document.getElementById('stf-role-filter')||{value:''}).value;
@@ -2822,6 +2858,7 @@ function renderStaff(){
   });
   el('staff-count-lbl',staff.length+' of '+allStaff.length+' staff members');
   var el2=document.getElementById('staff-list'); if(!el2)return;
+  renderCTPanel();
   if(!allStaff.length){
     el2.innerHTML='<div style="text-align:center;padding:40px 20px;">'+
       '<div style="font-size:3rem;margin-bottom:12px;">&#128104;&#8205;&#127979;</div>'+
@@ -5051,7 +5088,7 @@ function slResetPin(username){
 </script>
 <script src="rsms-notifications.js"></script>
 <script src="rsms-pw-toggle.js" defer></script><script>
-window.RSMS_APP_VERSION='3.3.50';
+window.RSMS_APP_VERSION='3.3.51';
 /* The portal pages do not load rsms-pwa.js, so the update banner never
    reached signed-in staff. This stamp + guard keep the device on the
    current release before version-sensitive work such as Re-sync.
