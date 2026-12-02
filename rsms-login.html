@@ -1164,8 +1164,12 @@ function emailLogin(){
        before the portal opens. Best-effort: failures must not block entry. */
     try{
       var _mSid=(window.STATE&&STATE.school&&STATE.school.schoolId)||_lsid();
-      if(_mSid && typeof firebase!=='undefined' && firebase.functions){
-        firebase.functions().httpsCallable('ensureStaffMirror')({schoolId:_mSid}).catch(function(){});
+      if(_mSid){
+        ensureStaffMirrorHttp(_mSid).catch(function(){
+          try{ if(typeof firebase!=='undefined'&&firebase.functions){
+            firebase.functions().httpsCallable('ensureStaffMirror')({schoolId:_mSid}).catch(function(){});
+          } }catch(eM2){}
+        });
       }
     }catch(eMirror){}
     waitForStaffSession(0);
@@ -1173,6 +1177,29 @@ function emailLogin(){
     setStaffLoginBusy(false,'');
     toast(staffLoginError(error),'error');
   });
+}
+
+/* The mirror repair callable is best-effort. The Functions SDK waits for an
+   App Check token before it sends; on a device where the reCAPTCHA Enterprise
+   exchange fails, that wait never ends and the mirror repair silently never
+   runs. The direct HTTPS route carries the same Bearer ID token and JSON
+   envelope, and the SDK stays as the fallback. */
+function ensureStaffMirrorHttp(sid2){
+  try{
+    if(typeof firebase==='undefined'||!firebase.auth) return Promise.reject(new Error('no firebase'));
+    var user=firebase.auth().currentUser;
+    if(!user||!user.getIdToken) return Promise.reject(new Error('no signed-in user'));
+    return user.getIdToken().then(function(tok){
+      return fetch('https://us-central1-rsms-a84ff.cloudfunctions.net/ensureStaffMirror',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
+        body:JSON.stringify({data:{schoolId:sid2}})
+      }).then(function(r){
+        if(!r.ok) throw new Error('mirror HTTP '+r.status);
+        return r.json();
+      });
+    });
+  }catch(eH){ return Promise.reject(eH); }
 }
 
 // A descriptive alias keeps integrations that used the card name readable.
@@ -1755,21 +1782,43 @@ function gatewayIdentityFetch(role, sid2){
       if(arr&&arr.length){ ALL_IDENTITY_ITEMS=arr; renderIdentityList(arr); return; }
     }
   }catch(e){}
-  var call=null;
-  try{
-    if(typeof firebase!=='undefined'&&firebase.functions){
-      call=firebase.functions().httpsCallable('gatewayIdentityList');
-    }
-  }catch(eF){ call=null; }
-  if(!call) return;
-  call({schoolId:sid2, role:role}).then(function(res){
-    var items=(res&&res.data&&res.data.items)||[];
+  // The Functions SDK waits for an App Check token before it sends a callable.
+  // On a device where the reCAPTCHA Enterprise exchange fails (school Wi-Fi
+  // that filters google.com, a flagged browser, a slow first token), that wait
+  // never ends and the picker stays empty. This callable is public by design —
+  // it serves only names and classes to a signed-out gateway — so a plain
+  // HTTPS POST with no token dependency loads the list in every case, and the
+  // SDK route stays as the fallback.
+  var gatewayIdentityHttp=function(){
+    return fetch('https://us-central1-rsms-a84ff.cloudfunctions.net/gatewayIdentityList',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({data:{schoolId:sid2, role:role}})
+    }).then(function(r){
+      if(!r.ok) throw new Error('gateway identity HTTP '+r.status);
+      return r.json();
+    });
+  };
+  var applyIdentityItems=function(items){
     if(!items.length) return; // keep the "no names found" state
     try{ localStorage.setItem('rsms_'+sid2+'_identitylist_'+role, JSON.stringify(items)); }catch(eS){}
     if(STATE.role!==role) return; // the visitor moved on to another role
     ALL_IDENTITY_ITEMS=items;
     if(!selectedPersonId) renderIdentityList(items);
-  }).catch(function(){ /* the local fallback state stays as is */ });
+  };
+  var gatewayIdentitySdk=function(){
+    try{
+      if(typeof firebase!=='undefined'&&firebase.functions){
+        firebase.functions().httpsCallable('gatewayIdentityList')({schoolId:sid2, role:role})
+          .then(function(res){ applyIdentityItems((res&&res.data&&res.data.items)||[]); })
+          .catch(function(){ /* the local fallback state stays as is */ });
+      }
+    }catch(eF){}
+  };
+  if(typeof fetch!=='function'){ gatewayIdentitySdk(); return; }
+  gatewayIdentityHttp().then(function(out){
+    applyIdentityItems((out&&out.result&&out.result.items)||(out&&out.items)||[]);
+  }).catch(gatewayIdentitySdk);
 }
 
 function renderIdentityList(items){
@@ -2086,7 +2135,7 @@ function hideLoadingState(){
 /* Version badge: the landing page always names the exact build it is
    running, and flags a mismatch with the live release instead of hiding
    it. A stale cached page announces itself next to the Update banner. */
-window.RSMS_APP_VERSION='3.3.48';
+window.RSMS_APP_VERSION='3.3.49';
 (function(){
   var el=document.getElementById('rsms-version-badge');
   var local=window.RSMS_APP_VERSION||'';
