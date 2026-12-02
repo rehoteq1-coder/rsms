@@ -1086,7 +1086,7 @@ function confirmAction(msg,fn){if(window.confirm(msg))fn();}
   <div class="pg-hd">
     <div>
       <div class="pg-title">&#128202; Results Review</div>
-      <div class="pg-sub">Review and forward class results to VP</div>
+      <div class="pg-sub">Review and forward class results to the next office</div>
     </div>
   </div>
   <div class="card" style="margin-bottom:12px;">
@@ -1693,7 +1693,7 @@ function _renderHODPipelineBody(){
       html+='<button class="btn btn-navy btn-sm" onclick="hodViewResult(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;">&#128065;&#65039; View result</button>&nbsp;';
     }
     if(stage>=1&&stage<2){
-      html+='<button class="btn btn-gold btn-sm" onclick="hodApproveClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--gold);color:#000;border:none;border-radius:6px;cursor:pointer;">&#9989; Approve & Forward to VP</button>&nbsp;';
+      html+='<button class="btn btn-gold btn-sm" onclick="hodApproveClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--gold);color:#000;border:none;border-radius:6px;cursor:pointer;">&#9989; Approve & Forward to '+(_rpIsBasic(cls)?'Head Teacher':'VP')+'</button>&nbsp;';
       html+='<button onclick="hodReturnClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--redl);color:var(--red);border:1px solid var(--red);border-radius:6px;cursor:pointer;">&#8617; Return to CT</button>';
     } else if(stage<1){
       html+='<span style="font-size:.78rem;color:var(--t4);">Waiting for CT to submit...</span>';
