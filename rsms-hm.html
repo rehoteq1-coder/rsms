@@ -1125,6 +1125,21 @@ function loadRemarksPage(){
       '</div>';
   });
   document.getElementById('remarks-list').innerHTML=html||'<div class="empty"><div class="empty-ico">👥</div><div class="empty-txt">No students found</div></div>';
+  var _cid=_sid();
+  if(_cid&&typeof firebase!=='undefined'&&firebase.auth&&firebase.auth().currentUser&&!window._hmRemarksCloudPulled){
+    window._hmRemarksCloudPulled=true;
+    try{
+      firebase.database().ref('schools/'+_cid+'/official_remarks/hm').once('value').then(function(snap){
+        var cloud=snap.val();
+        if(cloud&&typeof cloud==='object'){
+          var cur=JSON.parse(_lsget('hm_remarks')||'{}');
+          var changed=false;
+          for(var k in cloud){ if(cur[k]!==cloud[k]){ cur[k]=cloud[k]; changed=true; } }
+          if(changed){ _lsset('hm_remarks',cur); loadRemarksPage(); }
+        }
+      }).catch(function(){});
+    }catch(e){}
+  }
 }
 function applyTemplate(inputId){
   var inp=document.getElementById(inputId);
@@ -1139,6 +1154,17 @@ function saveAllRemarks(){
     if(inp) remarks[s.id]=inp.value.trim();
   });
   _lsset('hm_remarks',remarks);
+  /* v3.3.54: mirror remarks into the school database so they carry to any
+     device that publishes or prints the report (cloud wins on read). */
+  var _id=_sid();
+  if(_id&&typeof firebase!=='undefined'&&firebase.auth&&firebase.auth().currentUser){
+    try{
+      var _up={};
+      students.forEach(function(st){ if(remarks[st.id]!==undefined) _up[st.id]=remarks[st.id]; });
+      firebase.database().ref('schools/'+_id+'/official_remarks/hm').update(_up)
+        .catch(function(e){ toast('Remarks saved on this device, but could not reach the school database. It will retry.','warn'); });
+    }catch(e){}
+  }
   logActivity('✍️','Headmaster remarks saved for '+cls);
   toast('Remarks saved ✅','success');
 }

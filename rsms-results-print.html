@@ -274,7 +274,7 @@ function _rpMergeObj(cloud, local){
     }catch(e){ if(cb)cb(); }
   }
   window._rpPull=rpPull;
-  rpPull('published_results'); rpPull('result_pipeline'); rpPull('ct_remarks');
+  rpPull('published_results'); rpPull('result_pipeline'); rpPull('ct_remarks'); rpPull('official_remarks');
 })();
 
 function gateTeacherResults(cls,term){
@@ -726,6 +726,13 @@ function generateCards(){
   }catch(e){ ctRemarksAll={}; }
   var principalAll  = JSON.parse(_lsget('principal_remarks')||'{}');
   var hmAll         = JSON.parse(_lsget('hm_remarks')||'{}');
+  /* v3.3.54: official_remarks carries HM/Principal remarks saved in the school
+     database (written by their portals), so any device prints them. */
+  try{
+    var _off=JSON.parse(_lsget('official_remarks')||'{}');
+    if(_off&&_off.hm) hmAll=Object.assign({},hmAll,_off.hm);
+    if(_off&&_off.principal) principalAll=Object.assign({},principalAll,_off.principal);
+  }catch(e){}
   // Basic classes (KG, nursery, primary) carry the Headmaster/Headmistress's
   // signature and comment; junior and senior secondary carry the Principal's
   // (user requirement, Nov 25 2026).
