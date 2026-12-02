@@ -1,5 +1,5 @@
 {
-  "version": "3.3.50",
-  "built": "2026-12-02T15:55:00+01:00",
-  "note": "v3.3.50: the landing page (index.html) now runs the gateway login: identity list and PIN verify over direct HTTPS with SDK fallback, PIN step always enforced, version badge on the landing"
+  "version": "3.3.51",
+  "built": "2026-12-02T16:30:00+01:00",
+  "note": "v3.3.51: staff email sign-in now says WHY it failed. The mirror repair after an email sign-in was fire-and-forget: when it failed (login switched off, no staff record for that address, a job title with no portal mapping, App Check) the page sat on 'Verifying your account...' and then said 'Contact your administrator' with no detail. Each case now names the exact fix, and failures are written to the school audit log. Title map covers Form Master/Mistress, Tutor, Teaching Staff, Accountant, Secretary. A successful repair re-reads the token so the portal actually opens. Also re-bumps portals that had drifted back to 3.3.46/3.3.48."
 }

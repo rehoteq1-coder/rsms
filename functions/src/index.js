@@ -844,7 +844,17 @@ var STAFF_TITLE_ROLES = [
   [/^bursar/i, ['bursar']],
   [/^class\s*teacher/i, ['classteacher', 'teacher']],
   [/^(subject\s*)?teacher$/i, ['teacher']],
-  [/^head\s*(mistress|master|teacher)/i, ['principal']]
+  [/^head\s*(mistress|master|teacher)/i, ['principal']],
+  /* Titles that schools actually type and that used to map to NOTHING, so a
+     staff member whose login was otherwise correct was told their title
+     "does not carry a portal login". They are mappings, not access grants:
+     the caller still has to match an active staff record of that school. */
+  [/^(form|class)\s*(master|mistress)/i, ['teacher']],   // Form Master / Class Mistress
+  [/^(subject\s*)?tutor$/i, ['teacher']],
+  [/^(teaching\s*)?staff$/i, ['teacher']],
+  [/^(asst\.?|assistant)\s*(head|teacher|master|mistress)/i, ['teacher']],
+  [/^(acct|account|accounts|accountant)/i, ['bursar']],
+  [/^secretary$/i, ['admin']]                            // school office secretary
 ];
 
 function staffRolesForTitle(title){
@@ -1182,24 +1192,62 @@ exports.ensureStaffMirror = https.onCall({maxInstances: 10}, function(request){
   return database().ref('schools/' + schoolId + '/staff').once('value').then(function(snap){
     var rows = snap.val() || {};
     var found = null;
+    var foundKey = '';
+    var inactiveMatch = false;
+    var emailMatchNoActive = false;
     Object.keys(rows).forEach(function(key){
       var rec = rows[key];
-      if(!rec || typeof rec !== 'object' || found) return;
+      if(!rec || typeof rec !== 'object') return;
       var recEmail = (cleanText(rec.loginEmail, 320) || cleanText(rec.email, 320)).toLowerCase();
-      if(recEmail === email && rec.loginActive !== false) found = rec;
+      if(recEmail !== email) return;
+      // Remember a record that matched on email but was switched off, so the
+      // teacher is told "your login is disabled" rather than a generic error.
+      if(rec.loginActive === false){ inactiveMatch = true; return; }
+      if(found) return;
+      found = rec;
+      foundKey = key;
     });
+
     if(!found){
-      throw new https.HttpsError('permission-denied', 'No active staff login matches this account.');
+      /* Every branch below used to collapse into one unhelpful message, which
+         is why "teachers cannot log in" was undiagnosable: the client could not
+         tell a disabled account from a missing one from a typo'd address. Each
+         case now names exactly what an admin has to fix, and is written to the
+         school's audit log so it can be read after the fact. */
+      var reason, message;
+      if(inactiveMatch){
+        reason = 'login-disabled';
+        message = 'This staff login has been switched off. Ask your school admin to re-enable it.';
+      }else{
+        reason = 'no-staff-record';
+        message = 'No staff record of this school uses the email ' + email +
+          '. Check the exact address with your school admin.';
+      }
+      auditStaffLogin(schoolId, 'staff_mirror_failed', 'email', reason + ' ' + email);
+      throw new https.HttpsError('permission-denied', message);
     }
+
     var roles = staffRolesForTitle(found.role);
     if(!roles.length){
-      throw new https.HttpsError('failed-precondition', 'This staff title does not carry a portal login.');
+      auditStaffLogin(schoolId, 'staff_mirror_failed', 'email',
+        'title-unmapped "' + cleanText(found.role, 80) + '" ' + email);
+      throw new https.HttpsError('failed-precondition',
+        'Your staff title "' + cleanText(found.role, 80) +
+        '" is not mapped to a portal. Ask your school admin to set it to Teacher, Class Teacher, HOD, Bursar, VP, Principal or Admin.');
     }
+
     var uid = cleanText(found.authUid, 128) || (auth.uid || '');
     if(!uid){
-      throw new https.HttpsError('failed-precondition', 'This staff login is not linked to an account yet.');
+      auditStaffLogin(schoolId, 'staff_mirror_failed', 'email', 'no-account ' + email);
+      throw new https.HttpsError('failed-precondition',
+        'This staff record is not linked to a sign-in account yet. Ask your school admin to issue the login from the staff list.');
     }
-    return stampStaffClaims(uid, roles, schoolId).then(function(){ return { ok: true, uid: uid }; });
+
+    return stampStaffClaims(uid, roles, schoolId).then(function(){
+      auditStaffLogin(schoolId, 'staff_mirror_repaired', 'email',
+        roles.join('+') + ' ' + email);
+      return { ok: true, uid: uid, roles: roles };
+    });
   }).catch(function(error){
     if(error instanceof https.HttpsError) throw error;
     throw new https.HttpsError('internal', 'Login could not be prepared. Try again.');
