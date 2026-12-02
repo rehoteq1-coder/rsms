@@ -2130,8 +2130,8 @@ function initLandingPolish(){
 
   function formatLandingCount(value){
     var rounded=Math.round(value);
-    if(rounded>=1000000) return Math.round(rounded/1000000).toLocaleString()+'M';
-    return rounded.toLocaleString();
+    if(rounded>=1000000) return Math.round(rounded/1000000).toLocaleString('en-US')+'M';
+    return rounded.toLocaleString('en-US');
   }
   function finishCounters(){
     var i,target,suffix;
@@ -2158,19 +2158,30 @@ function initLandingPolish(){
     frame();
   }
 
-  if(reduced) finishCounters();
-  else {
-    animateCounters();
-    if(tagline){
-      setInterval(function(){
-        tagline.classList.add('is-changing');
-        setTimeout(function(){
-          tagIndex=(tagIndex+1)%taglines.length;
-          tagline.textContent=taglines[tagIndex];
-          tagline.classList.remove('is-changing');
-        },190);
-      },3400);
-    }
+  // Dec 2 2026: counters render their final values immediately so no device
+  // shows 0+ or a mid-count number. They count up only when the stats row is
+  // scrolled into view, and never when it is already visible at page load.
+  finishCounters();
+  if(!reduced && 'IntersectionObserver' in window && counters.length){
+    var firstFire=true;
+    var io=new IntersectionObserver(function(entries){
+      var vis=entries.some(function(e){return e.isIntersecting;});
+      if(vis){
+        if(firstFire){ firstFire=false; io.disconnect(); return; }
+        animateCounters(); io.disconnect();
+      } else { firstFire=false; }
+    },{threshold:.35});
+    io.observe(counters[0]);
+  }
+  if(tagline){
+    setInterval(function(){
+      tagline.classList.add('is-changing');
+      setTimeout(function(){
+        tagIndex=(tagIndex+1)%taglines.length;
+        tagline.textContent=taglines[tagIndex];
+        tagline.classList.remove('is-changing');
+      },190);
+    },3400);
   }
 
   if(panel&&window.matchMedia&&window.matchMedia('(hover:hover) and (pointer:fine)').matches&&!reduced){
@@ -2781,7 +2792,7 @@ function rsmsOwnerAvatarUrl(){
 <style>.version-badge{position:fixed;bottom:6px;right:12px;font-size:.68rem;color:rgba(255,255,255,.42);z-index:20;font-weight:600;pointer-events:none;}.version-badge.stale{color:#f5c04a;pointer-events:auto;}</style>
 <div id="rsms-version-badge" class="version-badge"></div>
 <script>
-window.RSMS_APP_VERSION='3.3.50';
+window.RSMS_APP_VERSION='3.3.51';
 (function(){
   var el=document.getElementById('rsms-version-badge');
   var local=window.RSMS_APP_VERSION||'';
