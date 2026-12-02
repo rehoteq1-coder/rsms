@@ -583,6 +583,21 @@ var RSMS_FB = (function(){
           _clearAuthSession(false);
         });
       });
+      /* Claims can be re-stamped by the server AFTER sign-in (the staff
+         mirror callable runs once the email login resolves). Token-refresh
+         events never fire onAuthStateChanged again, so a session built from
+         empty claims stayed role-less forever and staff email sign-ins
+         timed out with "portal role could not be confirmed". Rebuild the
+         session on token changes too; no forced refresh here (that would
+         loop), only read the token we already have. */
+      if(typeof _auth.onIdTokenChanged==='function'){
+        _auth.onIdTokenChanged(function(user){
+          if(!user) return;
+          user.getIdTokenResult().then(function(token){
+            _applyAuthSession(user, token.claims || {});
+          }).catch(function(){ });
+        });
+      }
       return true;
     }catch(e){
       _auth = null;
@@ -607,6 +622,16 @@ var RSMS_FB = (function(){
     }).catch(function(error){
       return Promise.reject(_normalisedAuthError(error));
     });
+  }
+
+  /* Force one token refresh so a mirror/claims re-stamp that landed after
+     sign-in reaches the session (the onIdTokenChanged listener rebuilds it).
+     Used by the staff email login flow while it waits for the role. */
+  function refreshAuthClaims(){
+    if(!_auth) return Promise.resolve(false);
+    var user=_auth.currentUser;
+    if(!user||!user.getIdToken) return Promise.resolve(false);
+    return user.getIdToken(true).then(function(){ return true; }).catch(function(){ return false; });
   }
 
   function logout(){
@@ -1663,6 +1688,7 @@ var RSMS_FB = (function(){
     isReady:          isReady,
     setSchoolId:      setSchoolId,
     login:            login,
+    refreshAuthClaims: refreshAuthClaims,
     logout:           logout,
     signOutSilent:    signOutSilent,
     currentUser:      currentUser,
