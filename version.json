@@ -1,5 +1,5 @@
 {
-  "version": "3.3.51",
+  "version": "3.3.52",
   "built": "2026-12-02T16:15:00+01:00",
-  "note": "v3.3.51: landing counters show final values immediately (no 0+ flash, no device-to-device mid-count differences) and count up only on scroll-in; secondary class teachers see only the subjects they teach on score entry (basic class teachers keep all subjects); forward modal shows whether the CT signature is attached; admin Staff page gains a Class teachers (JSS1-SS3) allocation panel"
+  "note": "v3.3.52: secondary class teachers get a Subject Coverage view (every subject the class should have scores for, who teaches each, how many students are entered, pending list) and the forward modal shows subject coverage; HOD portal forward button now reads Head Teacher for basic classes (the HOD-to-HM direct routing was already live)"
 }
