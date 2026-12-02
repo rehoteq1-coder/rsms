@@ -1323,7 +1323,7 @@ var RSMS_FB = (function(){
     return _db.ref('schools/'+sid+'/info').update(payload);
   }
 
-  function saveScores(cls, term, sess, data){
+  function saveScores(cls, term, sess, data, touchedKeys){
 
     // RESULT SECURITY: no score edits once results for this class+term are published
     var _pubRaw = null;
@@ -1337,9 +1337,18 @@ var RSMS_FB = (function(){
     var json = JSON.stringify(data);
     try{ localStorage.setItem(_scoreKey(cls,term,sess), json); }catch(e){}
     if(_sid){ try{ localStorage.setItem(_scoreScopedKey(cls,term,sess), json); }catch(e){} }
-    // Write to Firebase under score_entries
+    // Write to Firebase under score_entries. Subject teachers share one class
+    // node, so the cloud write touches only the rows this save actually edited
+    // (or, when the caller does not say, every row it is handing over) and
+    // never replaces the whole node: one teacher's save must not erase what
+    // another subject teacher saved from a different device.
     var fbKey = _fbScoreKey(cls,term,sess);
-    if(_sid) _write('schools/'+_sid+'/score_entries/'+fbKey, data);
+    if(_sid){
+      var keys = (touchedKeys && touchedKeys.length) ? touchedKeys : Object.keys(data||{});
+      keys.forEach(function(entryKey){
+        _write('schools/'+_sid+'/score_entries/'+fbKey+'/'+entryKey, (data||{})[entryKey] || null);
+      });
+    }
     return true; // accepted locally (and sent/queued); callers must not discard drafts on a lock refusal
   }
 
