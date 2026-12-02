@@ -644,6 +644,17 @@ var RSMS_FB = (function(){
     return _safeJson(JSON.stringify(_authClaims || {}), {});
   }
 
+  // Rebuild the browser session from a freshly minted token. The login page
+  // calls this after the server re-stamps an account's claims: the session in
+  // sessionStorage was built from the OLD token, so without this a successful
+  // repair could still land on "portal role could not be confirmed".
+  function applyClaims(claims){
+    var user = _auth && _auth.currentUser ? _auth.currentUser : null;
+    if(!user || !claims) return false;
+    try{ _applyAuthSession(user, claims); return true; }
+    catch(e){ return false; }
+  }
+
   function authEnforced(schoolId){
     var sid = schoolId || _sid || ((_safeJson(localStorage.getItem('rsms_school'), {}) || {}).schoolId) || '';
     var cacheKey;
@@ -1667,6 +1678,7 @@ var RSMS_FB = (function(){
     signOutSilent:    signOutSilent,
     currentUser:      currentUser,
     claims:           claims,
+    applyClaims:      applyClaims,
     authEnforced:     authEnforced,
     runAuthGuard:     runAuthGuard,
     FILE_ROLE:        FILE_ROLE,

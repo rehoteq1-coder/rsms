@@ -1122,7 +1122,7 @@ function staffLoginError(error){
   return String(message).replace(/^Firebase:\s*/i,'');
 }
 
-function waitForStaffSession(attempt){
+function waitForStaffSession(attempt, claimsFresh){
   var session=staffLoginSession();
   var roles=staffLoginRoles(session.roles||session.roleMap||session.role);
   var portal=staffPortalForRoles(roles);
@@ -1131,13 +1131,32 @@ function waitForStaffSession(attempt){
     window.location.href=portal;
     return;
   }
+  /* The repair just re-stamped this account's claims, but the page still holds
+     the session built from the OLD token - that is exactly how a successful
+     repair could still land on "role could not be confirmed". Ask Firebase for
+     a fresh token once so the listener rebuilds the session. */
+  if(claimsFresh&&attempt===0){
+    try{
+      var u=(typeof firebase!=='undefined'&&firebase.auth)?firebase.auth().currentUser:null;
+      if(u&&typeof u.getIdTokenResult==='function'){
+        setStaffLoginBusy(true,'Applying your access...');
+        u.getIdTokenResult(true).then(function(token){
+          if(token&&token.claims&&typeof RSMS_FB!=='undefined'&&RSMS_FB.applyClaims){
+            RSMS_FB.applyClaims(token.claims);
+          }
+          setTimeout(function(){waitForStaffSession(1,false);},150);
+        }).catch(function(){ waitForStaffSession(1,false); });
+        return;
+      }
+    }catch(eTok){}
+  }
   if(attempt===8){ setStaffLoginBusy(true,'Checking your account...'); }
   if(attempt>=60){
     setStaffLoginBusy(false,'');
-    toast('Your account signed in, but its portal role could not be confirmed. Contact your administrator.','error');
+    toast('Your account signed in but is not linked to a portal role. Ask your school admin to check your staff title and login.','error');
     return;
   }
-  setTimeout(function(){waitForStaffSession(attempt+1);},250);
+  setTimeout(function(){waitForStaffSession(attempt+1,false);},250);
 }
 
 function emailLogin(){
@@ -1160,30 +1179,86 @@ function emailLogin(){
        the token claims AND the users/$uid mirror say so. The gateway (PIN)
        sign-in mirrors before it mints; an email sign-in had no such step, so
        teachers signed in fine and then hit "permission denied" everywhere.
-       Ask the server to re-stamp claims plus the mirror for this account
-       before the portal opens. Best-effort: failures must not block entry. */
-    try{
-      var _mSid=(window.STATE&&STATE.school&&STATE.school.schoolId)||_lsid();
-      if(_mSid){
-        ensureStaffMirrorHttp(_mSid).catch(function(){
-          try{ if(typeof firebase!=='undefined'&&firebase.functions){
-            firebase.functions().httpsCallable('ensureStaffMirror')({schoolId:_mSid}).catch(function(){});
-          } }catch(eM2){}
-        });
+
+       The repair is what decides whether this sign-in produces a usable
+       session at all, so its OUTCOME has to reach the teacher. It used to be
+       fired and forgotten: when it failed (disabled login, no matching staff
+       record, unmapped job title, network) the page sat on "Verifying your
+       account..." for fifteen seconds and then blamed the administrator with
+       no detail. Now the reason the server gives is shown verbatim, and a
+       hard failure stops the wait instead of spinning. */
+    var _mSid=(window.STATE&&STATE.school&&STATE.school.schoolId)||_lsid();
+    var repaired;
+    if(!_mSid){
+      repaired=Promise.reject({code:'no-school',
+        message:'Pick your school again before signing in - this device does not know which school you belong to.'});
+    }else{
+      repaired=repairStaffMirror(_mSid);
+    }
+    repaired.then(function(res){
+      // A successful repair means the claims are fresh; re-read the session so
+      // the portal opens with the roles the server just stamped.
+      waitForStaffSession(0, true);
+    }).catch(function(err){
+      var why=mirrorFailureText(err);
+      if(why.blocking){
+        setStaffLoginBusy(false,'');
+        toast(why.message,'error');
+        try{ console.warn('RSMS sign-in repair failed:', (err&&(err.code||err.message))||err); }catch(eL){}
+      }else{
+        // Not provably fatal (e.g. the callable was unreachable but the token
+        // may already be correct): keep waiting, but say what is happening.
+        setStaffLoginBusy(true,'Signed in. Checking your portal access...');
+        waitForStaffSession(0, false);
       }
-    }catch(eMirror){}
-    waitForStaffSession(0);
+    });
   }).catch(function(error){
     setStaffLoginBusy(false,'');
     toast(staffLoginError(error),'error');
   });
 }
 
-/* The mirror repair callable is best-effort. The Functions SDK waits for an
-   App Check token before it sends; on a device where the reCAPTCHA Enterprise
-   exchange fails, that wait never ends and the mirror repair silently never
-   runs. The direct HTTPS route carries the same Bearer ID token and JSON
-   envelope, and the SDK stays as the fallback. */
+/* Turn whatever the repair produced into something a teacher can act on.
+   The callable reports HttpsError codes; the direct HTTPS route reports a
+   status. Both can also fail for reasons that do NOT prove the account is
+   broken (App Check, offline, a 5xx), and those must not lock anyone out. */
+function mirrorFailureText(err){
+  var code=String((err&&(err.code||err.error&&err.error.status||err.status))||'').toLowerCase();
+  var msg=String((err&&(err.message||err.error&&err.error.message))||'').trim();
+  // Messages the server wrote for the teacher: show them as-is.
+  var friendly=/staff login has been switched off|No staff record of this school|not mapped to a portal|not linked to a sign-in account|Pick your school again/i;
+  if(friendly.test(msg)){
+    return {blocking:true, message: msg.replace(/^Firebase:\s*/i,'')};
+  }
+  if(code.indexOf('permission-denied')>-1||code==='403'){
+    return {blocking:true, message: msg || 'This account is not an active staff login for this school. Ask your school admin to check it.'};
+  }
+  if(code==='failed-precondition'||code==='invalid-argument'){
+    return {blocking:true, message: msg || 'Your staff record is incomplete. Ask your school admin to fix it.'};
+  }
+  if(code==='no-school'){
+    return {blocking:true, message: msg};
+  }
+  // Everything else (App Check wait, offline, 5xx, CORS) is inconclusive.
+  return {blocking:false, message: msg};
+}
+
+/* Run the mirror repair and resolve with its result. Direct HTTPS first: the
+   Functions SDK waits for an App Check token before it sends, and on a device
+   where the reCAPTCHA Enterprise exchange fails that wait never ends, so the
+   SDK route is only a fallback. */
+function repairStaffMirror(sid2){
+  return ensureStaffMirrorHttp(sid2).catch(function(httpErr){
+    var sdk;
+    try{
+      if(typeof firebase==='undefined'||!firebase.functions) throw new Error('functions SDK unavailable');
+      sdk=firebase.functions().httpsCallable('ensureStaffMirror')({schoolId:sid2})
+        .then(function(r){ return (r&&r.data)||{ok:true}; });
+    }catch(eSdk){ return Promise.reject(httpErr); }
+    return sdk.catch(function(){ return Promise.reject(httpErr); });
+  });
+}
+
 function ensureStaffMirrorHttp(sid2){
   try{
     if(typeof firebase==='undefined'||!firebase.auth) return Promise.reject(new Error('no firebase'));
@@ -1195,8 +1270,15 @@ function ensureStaffMirrorHttp(sid2){
         headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
         body:JSON.stringify({data:{schoolId:sid2}})
       }).then(function(r){
-        if(!r.ok) throw new Error('mirror HTTP '+r.status);
-        return r.json();
+        return r.json().catch(function(){ return {}; }).then(function(body){
+          if(r.ok) return (body&&body.result)||{ok:true};
+          // Keep the server's own explanation so the teacher reads the real
+          // reason (disabled login, unmapped title, address mismatch).
+          var serverMsg=(body&&((body.error&&body.error.message)||body.message))||'';
+          var e=new Error(serverMsg||('Login could not be prepared (HTTP '+r.status+').'));
+          e.code=(body&&body.error&&body.error.status)||String(r.status);
+          throw e;
+        });
       });
     });
   }catch(eH){ return Promise.reject(eH); }
@@ -2135,7 +2217,7 @@ function hideLoadingState(){
 /* Version badge: the landing page always names the exact build it is
    running, and flags a mismatch with the live release instead of hiding
    it. A stale cached page announces itself next to the Update banner. */
-window.RSMS_APP_VERSION='3.3.50';
+window.RSMS_APP_VERSION='3.3.51';
 (function(){
   var el=document.getElementById('rsms-version-badge');
   var local=window.RSMS_APP_VERSION||'';
