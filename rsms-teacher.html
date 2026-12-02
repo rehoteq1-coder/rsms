@@ -1335,8 +1335,24 @@ var MY_CLASS = '';
 
 // Tolerant class-name match: students and staff records often spell the same class differently (JSS1 vs JSS 1, Pry 3 vs Primary 3)
 function sameClass(a,b){
-  var n=function(v){return String(v||'').trim().replace(/\s+/g,' ').toLowerCase();};
-  return !!n(a)&&n(a)===n(b);
+  /* Records spell the same class many ways (JSS2 vs JSS 2, SSS1 vs SS 1,
+     Kg 2 vs KG 2, Pry 3 vs Primary 3). Compare on level + number + stream:
+     a record that names no stream matches any arm of that level, so "SSS1"
+     students still show under SS 1 Science while the two arms stay apart. */
+  var canon=function(v){
+    var s=String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
+    if(!s) return '';
+    var m=s.match(/^([a-z]+)\s*(\d+)\s*(.*)$/);
+    if(!m) return s;
+    var alias={'sss':'ss','jss':'jss','kg':'kg','nursery':'nursery','primary':'primary','pry':'primary','ss':'ss'};
+    var lvl=alias[m[1]]||m[1];
+    return lvl+'|'+m[2]+'|'+(m[3]||'');
+  };
+  var ca=canon(a), cb=canon(b);
+  if(!ca||!cb) return false;
+  if(ca===cb) return true;
+  var pa=ca.split('|'), pb=cb.split('|');
+  return pa[0]===pb[0] && pa[1]===pb[1] && (!pa[2]||!pb[2]);
 }
 
 var MY_SUBJECTS = [];
@@ -2464,11 +2480,12 @@ function saveTeacherScores(opts){
     var draft=scoreDrafts[id], c=draft.context, key=_scoreKey(c.cls,c.term,c.sess);
     if(!groups[key]){
       var legacy='rsms_scores_'+c.cls.replace(/\s+/g,'_')+'_'+c.term.replace(/\s+/g,'_')+'_'+c.sess.replace('/','_');
-      groups[key]={context:c,data:JSON.parse(localStorage.getItem(key)||localStorage.getItem(legacy)||'{}')};
+      groups[key]={context:c,data:JSON.parse(localStorage.getItem(key)||localStorage.getItem(legacy)||'{}'),touched:[]};
     }
-    var data=groups[key].data, me=RSMS.user?RSMS.user():{};
+    var data=groups[key].data, touched=groups[key].touched, me=RSMS.user?RSMS.user():{};
     Object.keys(draft.rows).forEach(function(stuId){
       var r=draft.rows[stuId],scheme=r.assessment||c.scheme,entryKey=stuId+'_'+c.subj.replace(/\s+/g,'_');
+      if(touched.indexOf(entryKey)<0)touched.push(entryKey);
       if(!RSMSAssessment.hasScores(r,scheme)){delete data[entryKey];return;}
       var base=data[entryKey]||{stuId:stuId,student:r.student,class:c.cls,subject:c.subj,term:c.term,session:c.sess};
       var record=RSMSAssessment.createRecord(base,r,scheme);
@@ -2480,7 +2497,7 @@ function saveTeacherScores(opts){
     Object.keys(groups).forEach(function(key){
       var group=groups[key], c=group.context;
       if(typeof RSMS_FB!=='undefined' && RSMS_FB.saveScores){
-        if(RSMS_FB.saveScores(c.cls,c.term,c.sess,group.data)===false)throw new Error('Scores are locked.');
+        if(RSMS_FB.saveScores(c.cls,c.term,c.sess,group.data,group.touched)===false)throw new Error('Scores are locked.');
       }else{
         var json=JSON.stringify(group.data);
         localStorage.setItem(key,json);

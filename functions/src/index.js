@@ -976,8 +976,18 @@ function stampStaffClaims(uid, roles, schoolId){
   roles.forEach(function(r){ roleMap[r] = true; });
   var schoolMap = {};
   schoolMap[schoolId] = true;
-  return admin.auth().setCustomUserClaims(uid, {
-    roles: roles, roleMap: roleMap, schoolIds: schoolMap
+  // The strict database rules double-check the token claims against the
+  // users/$uid record; staff email logins must mirror there too, or every
+  // schools/<sid> read and write is denied for them (the gateway login
+  // already mirrors, which is why PIN sessions worked and email ones did not).
+  return database().ref('users/' + uid).update({
+    roleMap: roleMap,
+    schoolIds: schoolMap,
+    updatedAt: new Date().toISOString()
+  }).then(function(){
+    return admin.auth().setCustomUserClaims(uid, {
+      roles: roles, roleMap: roleMap, schoolIds: schoolMap
+    });
   });
 }
 
@@ -1148,6 +1158,54 @@ exports.gatewayIdentityList = https.onCall({maxInstances: 10}, function(request)
 // brute-force target, but it also locked both login screens out. This
 // callable does the compare server-side and only ever answers ok or not-ok,
 // so the hash never leaves the box.
+
+// ── STAFF EMAIL LOGIN MIRROR ────────────────────────────────
+// A staff email login signs in through Firebase Auth, but the strict database
+// rules accept a schools/<sid> read or write only when BOTH the token claims
+// AND the users/$uid mirror say so. The gateway (PIN) login mirrors before it
+// mints; an email login had no such step, so subject teachers signed in fine
+// and then hit "permission denied" on every read and write. This callable is
+// called right after the sign-in: it proves the caller is that school's own
+// active staff (their verified auth email must match the staff record) and
+// re-stamps the claims plus the mirror, self-repairing the account.
+exports.ensureStaffMirror = https.onCall({maxInstances: 10}, function(request){
+  var data = callableData(request);
+  var schoolId = cleanText(data.schoolId, 160);
+  if(!schoolId){
+    throw new https.HttpsError('invalid-argument', 'schoolId is required.');
+  }
+  var auth = request.auth;
+  var email = cleanText(auth && auth.token && auth.token.email, 320).toLowerCase();
+  if(!email){
+    throw new https.HttpsError('unauthenticated', 'Sign in first.');
+  }
+  return database().ref('schools/' + schoolId + '/staff').once('value').then(function(snap){
+    var rows = snap.val() || {};
+    var found = null;
+    Object.keys(rows).forEach(function(key){
+      var rec = rows[key];
+      if(!rec || typeof rec !== 'object' || found) return;
+      var recEmail = (cleanText(rec.loginEmail, 320) || cleanText(rec.email, 320)).toLowerCase();
+      if(recEmail === email && rec.loginActive !== false) found = rec;
+    });
+    if(!found){
+      throw new https.HttpsError('permission-denied', 'No active staff login matches this account.');
+    }
+    var roles = staffRolesForTitle(found.role);
+    if(!roles.length){
+      throw new https.HttpsError('failed-precondition', 'This staff title does not carry a portal login.');
+    }
+    var uid = cleanText(found.authUid, 128) || (auth.uid || '');
+    if(!uid){
+      throw new https.HttpsError('failed-precondition', 'This staff login is not linked to an account yet.');
+    }
+    return stampStaffClaims(uid, roles, schoolId).then(function(){ return { ok: true, uid: uid }; });
+  }).catch(function(error){
+    if(error instanceof https.HttpsError) throw error;
+    throw new https.HttpsError('internal', 'Login could not be prepared. Try again.');
+  });
+});
+
 exports.verifySuperadminPassword = https.onCall({maxInstances: 10}, function(request){
   var data = callableData(request);
   var pw = typeof data.password === 'string' ? data.password : '';
@@ -1284,7 +1342,12 @@ exports.resetStaffPassword = https.onCall({maxInstances: 10}, function(request){
     }).then(function(found){
       var uid = cleanText(found.staff.authUid, 128);
       if(uid){
-        return admin.auth().updateUser(uid, { password: password }).then(function(){
+        var resetRoles = staffRolesForTitle(found.staff.role);
+        var reset = admin.auth().updateUser(uid, { password: password });
+        if(resetRoles.length){
+          reset = reset.then(function(){ return stampStaffClaims(uid, resetRoles, schoolId); });
+        }
+        return reset.then(function(){
           auditStaffLogin(schoolId, 'staff_login_reset', mode, email);
           return { ok: true };
         });
