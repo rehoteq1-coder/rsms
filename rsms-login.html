@@ -582,6 +582,10 @@ body{background:var(--bg);min-height:100vh;font-family:var(--sans);}
 .staff-login-sub{color:var(--t3);font-size:.74rem;line-height:1.4;margin:0 0 12px;}
 .staff-login-field{width:100%;background:rgba(8,13,28,.5);border:1.5px solid var(--line2);border-radius:var(--r2);padding:11px 12px;color:var(--t1);font-family:var(--sans);font-size:.86rem;margin:0 0 9px;}
 .staff-login-field:focus{outline:none;border-color:var(--brand,var(--gold));box-shadow:0 0 0 3px rgba(212,168,67,.1);}
+.pwd-wrap{position:relative;}
+.pwd-eye{position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:0;padding:2px;margin:0;cursor:pointer;color:var(--t1);opacity:.55;line-height:0;border-radius:6px;}
+.pwd-eye:hover{opacity:.9;}
+.pwd-eye:focus-visible{outline:2px solid var(--gold);opacity:1;}
 .staff-login-btn{width:100%;padding:12px;background:linear-gradient(135deg,var(--brand,var(--gold)),#b8932a);border:0;border-radius:var(--r2);color:#111827;font-family:var(--sans);font-size:.88rem;font-weight:800;cursor:pointer;transition:transform .18s,filter .18s;}
 .staff-login-btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.05);}
 .staff-login-btn:disabled{opacity:.6;cursor:wait;}
@@ -672,7 +676,10 @@ body{background:var(--bg);min-height:100vh;font-family:var(--sans);}
       <label for="staff-email" style="display:none;">Staff email</label>
       <input class="staff-login-field" id="staff-email" type="email" autocomplete="username" placeholder="staff@school.edu"/>
       <label for="staff-password" style="display:none;">Password</label>
-      <input class="staff-login-field" id="staff-password" type="password" autocomplete="current-password" placeholder="Password" onkeydown="if(event.key==='Enter'){emailLogin();}"/>
+      <div class="pwd-wrap">
+      <input class="staff-login-field" id="staff-password" type="password" autocomplete="current-password" placeholder="Password" style="padding-right:42px;" onkeydown="if(event.key==='Enter'){emailLogin();}"/>
+      <button type="button" class="pwd-eye" onclick="togglPwd('staff-password',this)" aria-label="Show password"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
       <button type="button" class="staff-login-btn" id="staff-email-btn" onclick="emailLogin()">Sign In</button>
       <p class="staff-login-note" id="staff-login-note">School PIN sign-in remains available in the next step.</p>
     </section>
@@ -719,11 +726,14 @@ body{background:var(--bg);min-height:100vh;font-family:var(--sans);}
     <div class="step-title">&#128274; Enter Your PIN</div>
     <div class="step-sub">Enter your portal password to continue.</div>
     <div style="margin:20px 0;">
+      <div class="pwd-wrap">
       <input type="password" id="pin-input" class="search-input"
         placeholder="Enter PIN or password"
-        style="text-align:center;font-size:1.1rem;letter-spacing:.15em;margin-bottom:10px;"
+        style="text-align:center;font-size:1.1rem;letter-spacing:.15em;margin-bottom:10px;padding-right:42px;"
         onkeydown="if(event.key==='Enter')checkPIN()"
         autocomplete="current-password"/>
+      <button type="button" class="pwd-eye" onclick="togglPwd('pin-input',this)" aria-label="Show password"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
       <div style="font-size:.72rem;color:var(--t3,#8899bb);text-align:center;">
         Contact your school admin if you forgot your PIN.
       </div>
@@ -1516,6 +1526,16 @@ function clearSchoolDisplay(){
   STATE.school=null;
 }
 
+var RSMS_EYE="<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></svg>";
+var RSMS_EYE_OFF="<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9.9 4.24A10.97 10.97 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68\"/><path d=\"M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.74 9.74 0 0 0 5.39-1.61\"/><line x1=\"2\" x2=\"22\" y1=\"2\" y2=\"22\"/><path d=\"M14.12 14.12a3 3 0 1 1-4.24-4.24\"/></svg>";
+function togglPwd(inpId,btn){
+  var inp=document.getElementById(inpId); if(!inp||!btn) return;
+  var show=(inp.type==='password');
+  inp.type=show?'text':'password';
+  btn.innerHTML=show?RSMS_EYE_OFF:RSMS_EYE;
+  btn.setAttribute('aria-label',show?'Hide password':'Show password');
+  try{ inp.focus({preventScroll:true}); }catch(eF){ try{ inp.focus(); }catch(eF2){} }
+}
 function searchSchools(q){
   q = (q||'').trim().toUpperCase();
   var el = document.getElementById('school-search-results'); if(!el)return;
@@ -2147,7 +2167,7 @@ function hideLoadingState(){
 /* Version badge: the landing page always names the exact build it is
    running, and flags a mismatch with the live release instead of hiding
    it. A stale cached page announces itself next to the Update banner. */
-window.RSMS_APP_VERSION='3.3.54';
+window.RSMS_APP_VERSION='3.3.55';
 (function(){
   var el=document.getElementById('rsms-version-badge');
   var local=window.RSMS_APP_VERSION||'';
