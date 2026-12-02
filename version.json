@@ -1,5 +1,5 @@
 {
-  "version": "3.3.53",
-  "built": "2026-12-02T16:15:00+01:00",
-  "note": "v3.3.53: staff email sign-in reliability fix. The portal session now rebuilds whenever Firebase issues a fresh token (onIdTokenChanged), and the email login forces one token refresh the moment the server re-stamps the account's role claims, then retries a few times while it waits. The role-confirmation window widened from 15s to 60s and the timeout message points to the school PIN sign-in. Fixes the 'portal role could not be confirmed' error staff email sign-ins could hit even when the server stamp succeeded."
+  "version": "3.3.54",
+  "built": "2026-12-02T23:15:00+01:00",
+  "note": "HM and Principal remarks now mirror into the school database (official_remarks); report cards read them from the cloud on any device"
 }
