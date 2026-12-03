@@ -1,5 +1,5 @@
 {
-  "version": "3.3.62",
+  "version": "3.3.63",
   "built": "",
-  "note": "v3.3.62: every results portal (class teacher, VP, principal, head teacher) pulls the registered session and term live from the school database at boot; a stale device record can no longer aim score writes or reads at last year's session."
+  "note": "v3.3.63: the gateway PIN sign-in now adopts its own custom-token session instead of signing it out. The pinAuth guard treated the fresh gateway token as a stale verified account and signed it out, so PIN-signed portals ran with no live Firebase session: strict-rules reads and writes were silently denied (empty student lists on clean devices, fallback term/session on the dashboard, and class-teacher forwards never reaching the cloud)."
 }

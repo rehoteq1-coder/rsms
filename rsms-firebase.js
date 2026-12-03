@@ -482,10 +482,15 @@ var RSMS_FB = (function(){
 
   function _applyAuthSession(user, claims){
     var previous = _session();
-    if(previous && previous.pinAuth === true){
+    if(previous && previous.pinAuth === true && !(claims && claims.gateway === true)){
       // The user signed in deliberately with school ID + PIN. A still
       // signed-in verified account is stale: sign it out and keep the
-      // PIN session instead of overwriting it.
+      // PIN session instead of overwriting it. v3.3.63: the gateway
+      // sign-in itself arrives as a custom token carrying gateway claims
+      // — that token IS the PIN session's cloud identity, so it must be
+      // adopted below, not signed out. Signing it out left the portal
+      // open with a UI-only session and every cloud read/write denied
+      // by the strict rules (empty student lists on clean devices).
       try{
         sessionStorage.removeItem('rsms_real_auth');
         if(_initAuth() && _auth && typeof _auth.signOut === 'function'){
@@ -521,6 +526,17 @@ var RSMS_FB = (function(){
       if(claims.myClass) session.myClass = claims.myClass;
       if(claims.subjects) session.subjects = claims.subjects;
       if(claims.staffKey) session.staffKey = claims.staffKey;
+      // v3.3.63: keep the portal fields the PIN flow built (staff key as
+      // id, reg/student id, branding) when they belong to this school —
+      // the claims do not carry them and the portals read them.
+      if(claims.staffKey && !session.id) session.id = claims.staffKey;
+      if(!previous.schoolId || previous.schoolId === claims.schoolId){
+        if(previous.reg && !session.reg) session.reg = previous.reg;
+        if(previous.stuId && !session.stuId) session.stuId = previous.stuId;
+        if(previous.schoolName && !session.schoolName) session.schoolName = previous.schoolName;
+        if(previous.brandColor && !session.brandColor) session.brandColor = previous.brandColor;
+        if(previous.logoUrl && !session.logoUrl) session.logoUrl = previous.logoUrl;
+      }
     }
     _authClaims = claims || {};
     try{
