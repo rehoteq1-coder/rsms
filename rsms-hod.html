@@ -1650,6 +1650,58 @@ var HOD_PIPE={};var HOD_SIGS={};
 function renderHODPipeline(){
   RP_load(function(p){ HOD_PIPE=p; RP_loadSigs(function(s){ HOD_SIGS=s; _renderHODPipelineBody(); }); });
 }
+/* v3.3.60: pipeline counts read the school database, not the device copy.
+   A stale local cache must never tell the HOD a class has no scores (or let
+   an emptied class be forwarded). */
+var _hodLiveCounts={};var _hodLiveTried={};
+function _hodNormTerm(t){return String(t||'').toLowerCase().replace(/\s+/g,' ').trim();}
+function _hodNormSess(s){return String(s||'').replace(/[\s/_]/g,'');}
+function _hodCountLive(all,stuById,cls,term,sess){
+  var count=0;
+  Object.keys(all||{}).forEach(function(suffix){
+    var node=all[suffix];
+    if(!node||typeof node!=='object'||Array.isArray(node)) return;
+    // ignore nodes saved under a different term/session (e.g. last year's rows)
+    var parts=suffix.split('_');
+    if(parts.length>=4){
+      var nodeSess=parts.slice(-2).join('/');
+      var nodeTerm=parts.slice(-4,-2).join(' ');
+      if(_hodNormSess(nodeSess)!==_hodNormSess(sess)) return;
+      if(_hodNormTerm(nodeTerm)&&_hodNormTerm(nodeTerm)!==_hodNormTerm(term)) return;
+    }
+    Object.keys(node).forEach(function(k){
+      var e=node[k];
+      if(!e||typeof e!=='object'||Array.isArray(e)) return;
+      var m=/^(s\d+)_/.exec(k);
+      var stuId=e.stuId||(m?m[1]:null);
+      if(!stuId) return;
+      var stu=stuById[stuId];
+      if(stu&&sameClass(stu.class,cls)) count++;
+    });
+  });
+  return count;
+}
+function renderPipelineLive(term){
+  var sid=_sid(); if(!sid||typeof firebase==='undefined'||!firebase.database) return;
+  if(_hodLiveTried[term]) return; _hodLiveTried[term]=true;
+  try{
+    firebase.database().ref('schools/'+sid+'/score_entries').once('value').then(function(snap){
+      var all=snap.val()||{};
+      // refresh the per-class local caches the View modal reads
+      Object.keys(all).forEach(function(suffix){
+        try{ var j=JSON.stringify(all[suffix]); localStorage.setItem('rsms_'+sid+'_scores_'+suffix,j); localStorage.setItem('rsms_scores_'+suffix,j); }catch(e){}
+      });
+      var sess=RSMS.school().session||'2025/2026';
+      var students=JSON.parse(_lsget('students')||'[]'); if(!students.length) students=RSMS.students();
+      var stuById={},clsSet={};
+      students.forEach(function(s){ if(s&&s.id){ stuById[s.id]=s; if(s.class) clsSet[s.class]=1; } });
+      var counts={};
+      Object.keys(clsSet).forEach(function(cls){ counts[cls]=_hodCountLive(all,stuById,cls,term,sess); });
+      _hodLiveCounts[term]=counts;
+      _renderHODPipelineBody();
+    }).catch(function(){});
+  }catch(e){}
+}
 function _renderHODPipelineBody(){
   var term=document.getElementById('hod-res-term').value||'First Term';
   var el=document.getElementById('hod-pipeline-content'); if(!el) return;
@@ -1687,6 +1739,9 @@ function _renderHODPipelineBody(){
       var stu=stuById[stuId];
       if(stu&&sameClass(stu.class,cls)) scoreCount++;
     });
+    var _liveCounts=_hodLiveCounts[term]||null;
+    var _liveKnown=!!(_liveCounts&&Object.prototype.hasOwnProperty.call(_liveCounts,cls));
+    if(_liveKnown) scoreCount=_liveCounts[cls];
     var classStudents=students.filter(function(s){return sameClass(s.class,cls);}).length;
     var lbls=_rpIsBasic(cls)?['Not Started','CT Submitted','HOD OK \u2192 Head Teacher','HOD OK','HOD OK','Published \ud83d\udce2']:stageLabels;
     html+='<div style="background:var(--card2);border-radius:10px;padding:12px;margin-bottom:10px;border:1px solid var(--line2);">';
@@ -1706,7 +1761,10 @@ function _renderHODPipelineBody(){
     if(scoreCount>0){
       html+='<button class="btn btn-navy btn-sm" onclick="hodViewResult(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;">&#128065;&#65039; View result</button>&nbsp;';
     }
-    if(stage>=1&&stage<2){
+    if(stage>=1&&stage<2&&_liveKnown&&scoreCount===0){
+      html+='<span style="font-size:.78rem;color:var(--red);font-weight:700;">&#9888; 0 score entries &mdash; nothing to forward. Return to CT or wait for scores.</span>&nbsp;';
+      html+='<button onclick="hodReturnClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--redl);color:var(--red);border:1px solid var(--red);border-radius:6px;cursor:pointer;">&#8617; Return to CT</button>';
+    } else if(stage>=1&&stage<2){
       html+='<button class="btn btn-gold btn-sm" onclick="hodApproveClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--gold);color:#000;border:none;border-radius:6px;cursor:pointer;">&#9989; Approve & Forward to '+(_rpIsBasic(cls)?'Head Teacher':'VP')+'</button>&nbsp;';
       html+='<button onclick="hodReturnClass(\''+cls+'\',\''+term+'\')" style="padding:6px 12px;font-size:.78rem;font-weight:700;background:var(--redl);color:var(--red);border:1px solid var(--red);border-radius:6px;cursor:pointer;">&#8617; Return to CT</button>';
     } else if(stage<1){
@@ -1717,6 +1775,7 @@ function _renderHODPipelineBody(){
     html+='</div></div>';
   });
   el.innerHTML=html||'<div class="empty-state">No classes found</div>';
+  renderPipelineLive(term);
 }
 
 function hodViewResult(cls,term){

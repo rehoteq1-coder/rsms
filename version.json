@@ -1,5 +1,5 @@
 {
-  "version": "3.3.59",
+  "version": "3.3.60",
   "built": "",
-  "note": "v3.3.59: the school admin can block or unblock a student's result for unpaid fees. The block lives in the school database (result_blocks), syncs to every device, and hides the student's results on the student portal, parent portal and report cards; blocked students are also skipped when emailing results to parents. The school admin unblocks from Admin > Students with one tap."
+  "note": "v3.3.60: the HOD results pipeline reads score counts live from the school database instead of the device copy, so a stale cache can no longer show 0 entries for classes with real scores. A class with live-confirmed 0 score entries can no longer be approved or forwarded; the HOD sees a warning and can return it to the class teacher."
 }
