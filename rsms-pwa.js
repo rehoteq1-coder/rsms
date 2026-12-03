@@ -37,18 +37,25 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function() {
+      // v3.3.65: a worker already controlling this page is what makes a
+      // newly installed worker an UPDATE. Without this guard the banner
+      // fired on every clean first visit: skipWaiting claims the page
+      // before 'installed' is observed, so the latest build told devices
+      // "RSMS has a new version" about itself.
+      var hadController = !!navigator.serviceWorker.controller;
       navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' })
         .then(function(reg) {
           console.log('[RSMS-PWA] Service worker registered, scope:', reg.scope);
           // Check for updates every hour
           setInterval(function() { reg.update(); }, 3600000);
-          // A freshly installed worker means new files are on the server:
-          // surface the update prompt once it is ready to take over.
+          // A worker installed OVER an existing controlling worker means
+          // new files are on the server; surface the update prompt once it
+          // is ready to take over.
           reg.addEventListener('updatefound', function() {
             var next = reg.installing;
             if (!next) return;
             next.addEventListener('statechange', function() {
-              if (next.state === 'installed' && navigator.serviceWorker.controller) {
+              if (next.state === 'installed' && hadController) {
                 showUpdateBanner();
               }
             });
