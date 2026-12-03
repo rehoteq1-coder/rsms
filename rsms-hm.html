@@ -1604,6 +1604,26 @@ window.addEventListener('load',function(){
   } else { initPortal(); }
 });
 
+/* v3.3.62: the device's school record can hold a stale academic session
+   (sign-in only writes session for a fresh school, and the code default is
+   2025/2026). Pull the session and term the admin registered from the
+   school database and repair the device record before any read builds a
+   score suffix from it. */
+function _syncSessionLive(cb){
+  var sch=(function(){try{return JSON.parse(localStorage.getItem('rsms_school')||'{}')||{};}catch(e){return {};}})();
+  var sid=sch.schoolId||'';
+  if(!sid||typeof firebase==='undefined'||!firebase.database){ if(cb)cb(); return; }
+  try{
+    firebase.database().ref('schools/'+sid+'/info').once('value').then(function(s){
+      var v=s.val()||{};
+      var changed=false;
+      if(v.session&&sch.session!==v.session){sch.session=v.session;changed=true;}
+      if(v.term&&sch.term!==v.term){sch.term=v.term;changed=true;}
+      if(changed){try{localStorage.setItem('rsms_school',JSON.stringify(sch));}catch(e2){}}
+      if(cb)cb();
+    },function(){ if(cb)cb(); });
+  }catch(e){ if(cb)cb(); }
+}
 function initPortal(){
   setTimeout(function(){ if(typeof RP_load==='function') RP_load(function(){}); if(typeof RP_loadPub==='function') RP_loadPub(function(){}); },400);
 
@@ -1612,6 +1632,8 @@ function initPortal(){
   // Auth check
   if(!school.schoolId){ location.href='rsms-login.html'; return; }
   try{ applySchoolBranding(school.schoolId); var _sbs=document.getElementById('sb-school'); if(_sbs) _sbs.textContent=school.name||''; }catch(e){}
+  // v3.3.62: repair a stale device session before any read builds a suffix
+  _syncSessionLive(function(){});
 // ── School branding from the database ───────────────
 // Logo + brand colour live at schools/<id>/branding in the database,
 // set once from the admin portal, so EVERY device in the school shows

@@ -2932,6 +2932,16 @@ window.addEventListener('DOMContentLoaded', function(){
   if(typeof PLAN_GUARD !== 'undefined'){
     PLAN_GUARD.applyGates();
   }
+  // v3.3.62: pull the session the admin registered straight from the school
+  // database so a stale device record can never file lesson plans,
+  // assignments or pipeline writes under last year's session, then
+  // re-render the open page with the corrected record.
+  if(typeof RSMS!=='undefined' && typeof RSMS.syncSessionLive==='function'){
+    RSMS.syncSessionLive(function(){
+      var hook=window['onPage_'+(window._currentPage||'home')];
+      if(typeof hook==='function') hook();
+    });
+  }
 });
 
 /* Wrap save functions to also sync to Firebase */

@@ -63,6 +63,29 @@ RSMS.db = {
   fees:      function() { return RSMS.db.get('fees', []); }
 };
 
+/* v3.3.62: the device's school record can hold a stale academic session
+   (sign-in only writes session for a fresh school, and the code default is
+   2025/2026). A stale session aims every score suffix at last year's node.
+   This pulls the session and term the admin registered from the school
+   database and repairs the device record; a portal that calls it at boot
+   then re-renders reads the right session everywhere. */
+RSMS.syncSessionLive = function(cb){
+  cb = cb || function(){};
+  var sch = RSMS.db.get('school', {}) || {};
+  var sid = sch.schoolId || '';
+  if(!sid || typeof firebase==='undefined' || !firebase.database){ cb(); return; }
+  try{
+    firebase.database().ref('schools/'+sid+'/info').once('value').then(function(s){
+      var v = s.val() || {};
+      var changed = false;
+      if(v.session && sch.session!==v.session){ sch.session=v.session; changed=true; }
+      if(v.term && sch.term!==v.term){ sch.term=v.term; changed=true; }
+      if(changed){ try{ RSMS.db.set('school', sch); }catch(e2){} }
+      cb();
+    }, function(){ cb(); });
+  }catch(e){ cb(); }
+};
+
 // ── SUBJECTS ──
 RSMS.subjects = {
   JSS: ["English Language","Mathematics","Basic Science & Technology","Social Studies",

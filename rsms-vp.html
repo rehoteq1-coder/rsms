@@ -1380,6 +1380,14 @@ window.addEventListener('DOMContentLoaded', function(){
   if(typeof PLAN_GUARD !== 'undefined'){
     PLAN_GUARD.applyGates();
   }
+  // v3.3.62: pull the session the admin registered straight from the school
+  // database so the results pipeline reads the right score nodes even on a
+  // device holding a stale school record.
+  if(typeof RSMS!=='undefined' && typeof RSMS.syncSessionLive==='function'){
+    RSMS.syncSessionLive(function(){
+      if(typeof renderVPPipeline==='function') renderVPPipeline();
+    });
+  }
 });
 
 /* Wrap save functions to also sync to Firebase */

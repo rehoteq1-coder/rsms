@@ -1,5 +1,5 @@
 {
-  "version": "3.3.61",
+  "version": "3.3.62",
   "built": "",
-  "note": "v3.3.61: the HOD portal now reads the school session and the student list from the school database too, not just the score entries. A stale device record can no longer aim the live score read at last year’s session suffix (which showed 0 score entries for classes with real cloud scores) or leave score rows unmapped in the View modal."
+  "note": "v3.3.62: every results portal (class teacher, VP, principal, head teacher) pulls the registered session and term live from the school database at boot; a stale device record can no longer aim score writes or reads at last year's session."
 }
