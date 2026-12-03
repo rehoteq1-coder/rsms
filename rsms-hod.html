@@ -1654,6 +1654,35 @@ function renderHODPipeline(){
    A stale local cache must never tell the HOD a class has no scores (or let
    an emptied class be forwarded). */
 var _hodLiveCounts={};var _hodLiveTried={};
+/* v3.3.61: the HOD's session and student list come from the school database,
+   not the device. A stale device record must never aim a live read at last
+   year's session suffix or leave score rows unmapped. */
+var _hodLive={students:null,sess:null,loading:false,queue:[]};
+function _hodEnsureLive(cb){
+  var sid=_sid();
+  var canLive=(sid&&typeof firebase!=='undefined'&&firebase.database);
+  if(!canLive||(_hodLive.students&&_hodLive.sess)){cb();return;}
+  _hodLive.queue.push(cb);
+  if(_hodLive.loading) return; _hodLive.loading=true;
+  var pending=2;
+  function done(){ if(--pending>0) return; _hodLive.loading=false; var q=_hodLive.queue; _hodLive.queue=[]; q.forEach(function(f){try{f();}catch(e){}}); }
+  try{
+    firebase.database().ref('schools/'+sid+'/info').once('value').then(function(s){
+      var v=s.val()||{}; if(v.session) _hodLive.sess=v.session; done();
+    },done);
+  }catch(e){ done(); }
+  try{
+    firebase.database().ref('schools/'+sid+'/students').once('value').then(function(s){
+      var v=s.val();
+      if(v){ var arr=[];
+        if(Array.isArray(v)){ arr=v.filter(Boolean); }
+        else{ Object.keys(v).forEach(function(k){ var o=v[k]; if(o&&typeof o==='object'){ if(!o.id) o.id=k; arr.push(o); } }); }
+        if(arr.length) _hodLive.students=arr;
+      }
+      done();
+    },done);
+  }catch(e){ done(); }
+}
 function _hodNormTerm(t){return String(t||'').toLowerCase().replace(/\s+/g,' ').trim();}
 function _hodNormSess(s){return String(s||'').replace(/[\s/_]/g,'');}
 function _hodCountLive(all,stuById,cls,term,sess){
@@ -1684,6 +1713,7 @@ function _hodCountLive(all,stuById,cls,term,sess){
 function renderPipelineLive(term){
   var sid=_sid(); if(!sid||typeof firebase==='undefined'||!firebase.database) return;
   if(_hodLiveTried[term]) return; _hodLiveTried[term]=true;
+  _hodEnsureLive(function(){
   try{
     firebase.database().ref('schools/'+sid+'/score_entries').once('value').then(function(snap){
       var all=snap.val()||{};
@@ -1691,21 +1721,22 @@ function renderPipelineLive(term){
       Object.keys(all).forEach(function(suffix){
         try{ var j=JSON.stringify(all[suffix]); localStorage.setItem('rsms_'+sid+'_scores_'+suffix,j); localStorage.setItem('rsms_scores_'+suffix,j); }catch(e){}
       });
-      var sess=RSMS.school().session||'2025/2026';
-      var students=JSON.parse(_lsget('students')||'[]'); if(!students.length) students=RSMS.students();
+      var sess=_hodLive.sess||RSMS.school().session||'2025/2026';
+      var students=_hodLive.students||JSON.parse(_lsget('students')||'[]'); if(!students.length) students=RSMS.students();
       var stuById={},clsSet={};
       students.forEach(function(s){ if(s&&s.id){ stuById[s.id]=s; if(s.class) clsSet[s.class]=1; } });
       var counts={};
       Object.keys(clsSet).forEach(function(cls){ counts[cls]=_hodCountLive(all,stuById,cls,term,sess); });
       _hodLiveCounts[term]=counts;
       _renderHODPipelineBody();
-    }).catch(function(){});
-  }catch(e){}
+    }).catch(function(){ _hodLiveTried[term]=false; });
+  }catch(e){ _hodLiveTried[term]=false; }
+  });
 }
 function _renderHODPipelineBody(){
   var term=document.getElementById('hod-res-term').value||'First Term';
   var el=document.getElementById('hod-pipeline-content'); if(!el) return;
-  var students=JSON.parse(_lsget('students')||'[]');
+  var students=_hodLive.students||JSON.parse(_lsget('students')||'[]');
   if(!students.length) students=RSMS.students();
   var classes={};
   students.forEach(function(s){ if(s.class) classes[s.class]=1; });
@@ -1723,7 +1754,7 @@ function _renderHODPipelineBody(){
     var hodNote=(pipeline[cls]&&pipeline[cls][term+'_hod_note'])||'';
     // Count scores
     var sid=_sid();
-    var sess=RSMS.school().session||'2025/2026';
+    var sess=_hodLive.sess||RSMS.school().session||'2025/2026';
     var sKey=(sid?'rsms_'+sid+'_scores_':'rsms_scores_')+cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
     var scores=JSON.parse(localStorage.getItem(sKey)||localStorage.getItem('rsms_scores_'+cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_'))||'{}');
     // Count only entries that resolve to a student on this class list: rows
@@ -1780,33 +1811,45 @@ function _renderHODPipelineBody(){
 
 function hodViewResult(cls,term){
   var sid=_sid();
-  var sess=RSMS.school().session||'2025/2026';
-  var suffix=cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
-  var sKey=(sid?'rsms_'+sid+'_scores_':'rsms_scores_')+suffix;
-  var legacy='rsms_scores_'+suffix;
-  var raw={};
-  try{raw=JSON.parse(localStorage.getItem(sKey)||localStorage.getItem(legacy)||'{}');}catch(e){}
+  var sess0=RSMS.school().session||'2025/2026';
   var title=document.getElementById('hod-result-title');
-  if(title) title.textContent=cls+' \u2014 '+term+' ('+sess+')';
   var body=document.getElementById('hod-result-content');
   if(!body) return;
   body.innerHTML='<div class="empty-state">Loading results\u2026</div>';
   openModal('m-hod-result');
-  var painted=null;
-  function paint(data){ if(painted===data) return; painted=data; _hodRenderResults(cls,term,sess,data,body); }
-  paint(raw);
+  function paint(sess,data){
+    if(title) title.textContent=cls+' \u2014 '+term+' ('+sess+')';
+    _hodRenderResults(cls,term,sess,data,body);
+  }
+  // Device copies paint first so the modal is never empty while the live
+  // read runs.
+  (function(){
+    var suffix=cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess0.replace('/','_');
+    var sKey=(sid?'rsms_'+sid+'_scores_':'rsms_scores_')+suffix;
+    var legacy='rsms_scores_'+suffix;
+    var raw={};
+    try{raw=JSON.parse(localStorage.getItem(sKey)||localStorage.getItem(legacy)||'{}');}catch(e){}
+    paint(sess0,raw);
+  })();
   // Live refresh straight from the school database: a stale local copy must
-  // never hide scores the class teacher already saved.
+  // never hide scores the class teacher already saved. v3.3.61: the session
+  // used to aim this read comes from the school database, not the device, so
+  // a stale device record cannot point the read at last year's suffix.
   if(sid && typeof firebase!=='undefined' && firebase.database){
-    try{
-      firebase.database().ref('schools/'+sid+'/score_entries/'+suffix).once('value').then(function(snap){
-        var val=snap.val();
-        if(val){
-          try{ var j=JSON.stringify(val); localStorage.setItem(sKey,j); if(sid) localStorage.setItem('rsms_'+sid+'_scores_'+suffix,j); }catch(e){}
-          paint(val);
-        }
-      }).catch(function(){});
-    }catch(e){}
+    _hodEnsureLive(function(){
+      var sess=_hodLive.sess||sess0;
+      var suffix=cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
+      var sKey=(sid?'rsms_'+sid+'_scores_':'rsms_scores_')+suffix;
+      try{
+        firebase.database().ref('schools/'+sid+'/score_entries/'+suffix).once('value').then(function(snap){
+          var val=snap.val();
+          if(val){
+            try{ var j=JSON.stringify(val); localStorage.setItem(sKey,j); if(sid) localStorage.setItem('rsms_'+sid+'_scores_'+suffix,j); }catch(e){}
+            paint(sess,val);
+          }
+        }).catch(function(){});
+      }catch(e){}
+    });
   }
 }
 
@@ -1838,7 +1881,7 @@ function _hodParseScores(raw,cls,term,sess){
 function _hodRenderResults(cls,term,sess,raw,body){
   var remarks={};
   try{remarks=JSON.parse(_lsget('ct_remarks')||'{}');}catch(e){}
-  var students=JSON.parse(_lsget('students')||'[]');
+  var students=_hodLive.students||JSON.parse(_lsget('students')||'[]');
   if(!students.length) students=RSMS.students();
   var rows=students.filter(function(s){return sameClass(s.class,cls);});
   var parsed=_hodParseScores(raw,cls,term,sess);

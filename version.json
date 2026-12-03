@@ -1,5 +1,5 @@
 {
-  "version": "3.3.60",
+  "version": "3.3.61",
   "built": "",
-  "note": "v3.3.60: the HOD results pipeline reads score counts live from the school database instead of the device copy, so a stale cache can no longer show 0 entries for classes with real scores. A class with live-confirmed 0 score entries can no longer be approved or forwarded; the HOD sees a warning and can return it to the class teacher."
+  "note": "v3.3.61: the HOD portal now reads the school session and the student list from the school database too, not just the score entries. A stale device record can no longer aim the live score read at last year’s session suffix (which showed 0 score entries for classes with real cloud scores) or leave score rows unmapped in the View modal."
 }
