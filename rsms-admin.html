@@ -2413,6 +2413,36 @@ function renderDashboard(){
 // ── STUDENTS ───────────────────────────────────────────
 var editStuId = null;
 
+/* v3.3.59: the school admin can withhold a student's result for unpaid fees.
+   The block lives in the school database (result_blocks) so it follows the
+   student to every device: student portal, parent portal and report cards. */
+function getResultBlocksAdmin(){
+  var m={}; try{ m=JSON.parse(rsmsCacheGetRaw('result_blocks')||'{}'); }catch(e){ m={}; }
+  if(Array.isArray(m)) m={};
+  return m;
+}
+function saveResultBlocksAdmin(m){
+  rsmsCacheSetRaw('result_blocks', JSON.stringify(m||{}));
+  if(window.RSMS_FB&&RSMS_FB.saveCollection){ try{ RSMS_FB.saveCollection('result_blocks', m||{}); }catch(e){ console.warn('result_blocks sync failed:',e.message); } }
+}
+function toggleStudentResultBlock(stu,name){
+  var m=getResultBlocksAdmin();
+  var blocked=!!(m[stu.id]&&m[stu.id].blocked===true);
+  if(blocked){
+    delete m[stu.id];
+    saveResultBlocksAdmin(m);
+    renderStudents();
+    toast('Result unblocked for '+name,'success');
+  } else {
+    confirmAction('Block results for '+name+'? Use this for students whose fees are not paid. They and their parents will not see results until you unblock.',function(){
+      m[stu.id]={blocked:true,reason:'Unpaid fees',by:(RSMS.user()||{}).name||'admin',at:Date.now()};
+      saveResultBlocksAdmin(m);
+      renderStudents();
+      toast('Result blocked for '+name,'success');
+    });
+  }
+}
+
 function renderStudents(){
   try{
   var _role=(RSMS.user()||{role:'admin'}).role||'admin';
@@ -2483,6 +2513,17 @@ function renderStudents(){
     infoEl.appendChild(nameDiv);infoEl.appendChild(metaDiv);d.appendChild(infoEl);
     // Actions
     var actEl=document.createElement('div');actEl.className='stu-actions';
+    if(_role==='admin'){
+      var _blkNow=getResultBlocksAdmin();
+      var _blocked=!!(_blkNow[s.id]&&_blkNow[s.id].blocked===true);
+      if(_blocked) metaDiv.textContent+=' \ud83d\udd12 result blocked';
+      var bBtn=document.createElement('button');
+      bBtn.className='icon-btn'+(_blocked?' red':'');
+      bBtn.title=_blocked?'Result blocked (unpaid fees) \u2014 tap to unblock':'Block result (unpaid fees)';
+      bBtn.innerHTML=_blocked?'\ud83d\udd12':'\ud83d\udd13';
+      bBtn.onclick=(function(stu,nm){return function(){toggleStudentResultBlock(stu,nm);};})(s,name);
+      actEl.appendChild(bBtn);
+    }
     var lBtn=document.createElement('button');lBtn.className='icon-btn teal';lBtn.title='Copy Link';lBtn.innerHTML='&#128279;';
     lBtn.onclick=(function(stu){return function(){copyText(LINKS.student(stu));toast('Link copied!','success');};})(s);
     var wBtn=document.createElement('button');wBtn.className='icon-btn green';wBtn.title='WhatsApp Parent';wBtn.innerHTML='&#128241;';
@@ -5088,7 +5129,7 @@ function slResetPin(username){
 </script>
 <script src="rsms-notifications.js"></script>
 <script src="rsms-pw-toggle.js" defer></script><script>
-window.RSMS_APP_VERSION='3.3.58';
+window.RSMS_APP_VERSION='3.3.59';
 /* The portal pages do not load rsms-pwa.js, so the update banner never
    reached signed-in staff. This stamp + guard keep the device on the
    current release before version-sensitive work such as Re-sync.

@@ -274,7 +274,7 @@ function _rpMergeObj(cloud, local){
     }catch(e){ if(cb)cb(); }
   }
   window._rpPull=rpPull;
-  rpPull('published_results'); rpPull('result_pipeline'); rpPull('ct_remarks'); rpPull('official_remarks');
+  rpPull('published_results'); rpPull('result_pipeline'); rpPull('ct_remarks'); rpPull('official_remarks'); rpPull('result_blocks');
 })();
 
 function gateTeacherResults(cls,term){
@@ -301,6 +301,13 @@ function _gateUnpublished(cls,term){
   }
   return true;
 }
+
+/* v3.3.59: the school can withhold a student's result for unpaid fees.
+   Blocked students never render for student/parent viewers and are skipped
+   when emailing results to parents. */
+function _resultBlocks(){ var m={}; try{ m=JSON.parse(_lsget('result_blocks')||'{}'); }catch(e){ m={}; } if(Array.isArray(m))m={}; return m; }
+function _feeBlockedFor(stuId){ if(!stuId) return false; var m=_resultBlocks(); return !!(m[stuId]&&m[stuId].blocked===true); }
+function _studentishRole(){ var r=_viewerRole(); return r==='student'||r==='parent'; }
 
 // ─────────────────────────────────────────────────────────────
 
@@ -379,6 +386,7 @@ function logEmailRS(student, subject){
 function emailOneResult(studentId){
   var s=STUDENTS.find(function(x){return x.id===studentId;});
   if(!s){ toast('Student not found','error'); return; }
+  if(_feeBlockedFor(studentId)){ toast('Result withheld: fees pending for this student \u2014 unblock in Admin \u2192 Students first','error'); return; }
   if(!s.parentEmail || !_validEmailRS(s.parentEmail)){
     toast('No parent email for '+((s.surname||'')+' '+(s.firstname||''))+' — add it in Admin → Students → Edit','error');
     return;
@@ -395,10 +403,11 @@ function emailAllResults(){
   var term=(document.getElementById('term-sel')||{value:'First Term'}).value;
   var sess=(document.getElementById('sess-in')||{value:'2025/2026'}).value;
   var school=JSON.parse(localStorage.getItem('rsms_school')||'{}');
-  var withEmail=currentStudents.filter(function(s){return s.parentEmail && _validEmailRS(s.parentEmail);});
-  var without=currentStudents.filter(function(s){return !s.parentEmail || !_validEmailRS(s.parentEmail);});
-  if(!withEmail.length){ toast('No parent emails for this class — add emails in Admin → Students','error'); return; }
-  if(!window.confirm('Email '+term+' results to '+withEmail.length+' parent(s)'+(without.length?' ('+without.length+' without email will be skipped)':'')+'?')) return;
+  var _withheldN=currentStudents.filter(function(s){return _feeBlockedFor(s.id);}).length;
+  var withEmail=currentStudents.filter(function(s){return s.parentEmail && _validEmailRS(s.parentEmail) && !_feeBlockedFor(s.id);});
+  var without=currentStudents.filter(function(s){return (!s.parentEmail || !_validEmailRS(s.parentEmail)) && !_feeBlockedFor(s.id);});
+  if(!withEmail.length){ toast(_withheldN?'No emails sent: everyone here is blocked or has no parent email':'No parent emails for this class — add emails in Admin → Students','error'); return; }
+  if(!window.confirm('Email '+term+' results to '+withEmail.length+' parent(s)'+(without.length?' ('+without.length+' without email will be skipped)':'')+(withEmail.length!==currentStudents.length?' ('+(currentStudents.length-withEmail.length)+' withheld: fees pending or no email)':'')+'?')) return;
   if(withEmail.length<=30){
     var subject='['+(school.name||'School')+'] '+term+' Results — '+document.getElementById('cls-sel').value+' ('+sess+')';
     var body='Dear Parents/Guardians,\n\n'+(school.name||'School')+' has published '+term+' ('+sess+') results for '+document.getElementById('cls-sel').value+'.\nEach parent can view their child\'s report card via their personal link:\n\n';
@@ -671,7 +680,7 @@ function showPreview(cls, term, sess){
         '<div style="font-weight:700;font-size:.85rem;">'+name+'</div>'+
         '<div style="font-size:.72rem;color:var(--t3);">'+s.reg+(s.parentEmail?' · <span style="color:#d4a843;">'+s.parentEmail+'</span>':' · <span style="color:var(--t4);">no email</span>')+'</div>'+
       '</div>'+
-      '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">'+emailIcon+'<span class="badge '+(subjectCount>0?'bg-green':'bg-red')+'">'+subjectCount+' subject'+(subjectCount!==1?'s':'')+'</span></div>';
+      '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">'+emailIcon+(_feeBlockedFor(s.id)?'<span class="badge bg-red" title="Result withheld: fees pending">&#128274; blocked</span>':'')+'<span class="badge '+(subjectCount>0?'bg-green':'bg-red')+'">'+subjectCount+' subject'+(subjectCount!==1?'s':'')+'</span></div>';
     previewList.appendChild(row);
   });
 
@@ -762,6 +771,15 @@ function generateCards(){
 
   if(!cls){toast('Select a class first','error');return;}
   if(!currentStudents.length){toast('No students loaded','error');return;}
+  /* v3.3.59: student and parent viewers never render a withheld card. */
+  if(_studentishRole()){
+    var _withheld=currentStudents.filter(function(s){return _feeBlockedFor(s.id);});
+    if(_withheld.length){
+      currentStudents=currentStudents.filter(function(s){return !_feeBlockedFor(s.id);});
+      toast(_withheld.length+' result'+(_withheld.length>1?'s':'')+' withheld: fees pending','info');
+      if(!currentStudents.length){ toast('No results available: fees pending for every student here','error'); return; }
+    }
+  }
 
   // v3.3.31: pull the school's saved remarks from the database before building
   // the cards, so any device prints them, not only the one that saved them.
