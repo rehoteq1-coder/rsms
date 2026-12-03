@@ -1,5 +1,5 @@
 {
-  "version": "3.3.54",
-  "built": "2026-12-02T23:15:00+01:00",
-  "note": "HM and Principal remarks now mirror into the school database (official_remarks); report cards read them from the cloud on any device"
+  "version": "3.3.56",
+  "built": "2026-12-03T10:30:00+01:00",
+  "note": "HOD result view reads live school data first (stale device cache can no longer hide scores); class card counts only count entries that match real students in the class; scores saved as text now display with totals"
 }
