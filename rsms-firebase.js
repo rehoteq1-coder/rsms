@@ -6,6 +6,11 @@
    Every write = Firebase + school-scoped localStorage cache.
 ═══════════════════════════════════════════════════════════════ */
 
+/* v3.3.64: the build this file was released with. Portals compare it
+   against their own RSMS_APP_VERSION so a browser-cached stale copy of
+   this file can never masquerade as the current release. */
+window.RSMS_FB_BUILD='3.3.64';
+
 var RSMS_FB = (function(){
 
   // ── CONFIG ──────────────────────────────────────────────────
@@ -22,6 +27,7 @@ var RSMS_FB = (function(){
   var _initError = '';   // recorded when init() fails, so re-sync can report it
   var _queue = [];       // pending writes while connecting
   var _listeningSid = ''; // school currently attached to RTDB live listeners
+  var _listenersForcedFor = ''; // uid whose listeners were force re-attached after auth went live
 
   // ── KEY HELPERS ─────────────────────────────────────────────
   // School-scoped cache only. The unscoped rsms_<key> space is what let
@@ -546,6 +552,13 @@ var RSMS_FB = (function(){
       sessionStorage.setItem('rsms_real_auth', 'true');
     }catch(e){}
     _ensureAuthSchool(selectedSchool);
+    // v3.3.64: on a clean device the listeners above attach before the
+    // auth session lands; if they were denied, the portal would sit empty
+    // forever. Once a real session exists, force one full re-attach.
+    if(user && _sid && _listenersForcedFor !== user.uid){
+      _listenersForcedFor = user.uid;
+      _setupListeners(true);
+    }
     _staffFallbackTried = false;
     if(!roles.length && user.email){
       if(selectedSchool){
@@ -862,14 +875,18 @@ var RSMS_FB = (function(){
   }
 
   // ── REAL-TIME LISTENERS ─────────────────────────────────────
-  function _setupListeners(){
+  function _setupListeners(force){
     var keys = ['students','staff','fees','scores','ct_remarks',
                 'fee_schedule','stream_config','broadcasts',
                 'fee_structures','student_fees','payments','recurring',
                 'recurring_schedule','expenses','wallet','audit_log', 'published_results', 'result_blocks'];
     var previousSid = _listeningSid;
     var listenSid = _sid;
-    if(!_db || !listenSid || previousSid === listenSid) return;
+    if(!_db || !listenSid) return;
+    // force=true: re-attach even for the same school (listeners attached
+    // before the session went live may have been denied by the strict
+    // rules, and a denied listen never revives on its own).
+    if(previousSid === listenSid && !force) return;
     if(previousSid){
       keys.forEach(function(key){
         var oldRef = _db.ref('schools/'+previousSid+'/'+key);
