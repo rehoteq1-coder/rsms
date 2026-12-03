@@ -1,5 +1,5 @@
 {
-  "version": "3.3.57",
-  "built": "2026-12-03T10:40:00+01:00",
-  "note": "Hotfix: syntax error in the HOD result view script broke the HOD portal page on 3.3.56; view now reads live school data with honest class counts. Inline-script syntax gate widened to cover every portal page."
+  "version": "3.3.58",
+  "built": "2026-12-03T11:53:13+01:00",
+  "note": "v3.3.58: results stay hidden until the school publishes them. Live-first score loading extended to the Principal, HM and shared result page (VP, parents, students); teacher/class-teacher/student/parent roles are now blocked from viewing or printing unpublished results; the parent and student portals only show published terms; published_results now syncs to every portal device."
 }

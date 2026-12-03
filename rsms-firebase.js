@@ -41,7 +41,7 @@ var RSMS_FB = (function(){
   // listeners and warm cache must NOT run Object.values() on these: converting
   // a keyed map to an array breaks every read-back by child key (ct_remarks
   // showed "zero comment saved" / vanished after reload).
-  var KEYED_MAPS={ ct_remarks:1 };
+  var KEYED_MAPS={ ct_remarks:1, published_results:1 };
 
   // Score key helpers (were missing — caused saveScores crash)
   function _scoreKey(cls, term, sess){
@@ -457,7 +457,7 @@ var RSMS_FB = (function(){
     var keys = ['students','staff','fees','ct_remarks','broadcasts','fee_schedule',
       'assignments','portal_pins','clock_logs','stream_config','results','scores',
       'fee_structures','student_fees','payments','recurring','recurring_schedule',
-      'expenses','wallet','audit_log'];
+      'expenses','wallet','audit_log', 'published_results'];
     keys.forEach(function(key){
       try { localStorage.removeItem('rsms_'+key); }catch(e){}
     });
@@ -850,7 +850,7 @@ var RSMS_FB = (function(){
     var keys = ['students','staff','fees','scores','ct_remarks',
                 'fee_schedule','stream_config','broadcasts',
                 'fee_structures','student_fees','payments','recurring',
-                'recurring_schedule','expenses','wallet','audit_log'];
+                'recurring_schedule','expenses','wallet','audit_log', 'published_results'];
     var previousSid = _listeningSid;
     var listenSid = _sid;
     if(!_db || !listenSid || previousSid === listenSid) return;
@@ -1530,7 +1530,7 @@ var RSMS_FB = (function(){
                 'fee_schedule','stream_config','broadcasts',
                 'fee_structures','student_fees','payments','recurring',
                 'recurring_schedule','expenses','wallet','audit_log',
-                'info','clock_logs','clock_cfg','assignments'];
+                'info','clock_logs','clock_cfg','assignments', 'published_results'];
     var done  = 0;
     var total = keys.length + 3; // +1 score_entries, +1 attendance, +1 flw_config
 

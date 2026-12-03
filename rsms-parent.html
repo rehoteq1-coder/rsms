@@ -1191,6 +1191,17 @@ function renderChildResults(){
   el.innerHTML='';
   Object.keys(groups).forEach(function(key){
     var g=groups[key];
+    /* v3.3.58: a term's result stays hidden until the school publishes it. */
+    var _pub={}; try{ _pub=JSON.parse(localStorage.getItem('rsms_'+_sid()+'_published_results')||localStorage.getItem('rsms_published_results')||'{}'); }catch(e){}
+    if(!(_pub[g.class]&&_pub[g.class][g.term])){
+      var nd=document.createElement('div'); nd.className='card'; nd.style.marginBottom='14px';
+      nd.innerHTML='<div style="text-align:center;padding:18px;">'+
+        '<div style="font-family:var(--serif);font-size:1rem;font-weight:700;color:var(--t1);">'+g.term+' '+g.session+'</div>'+
+        '<div style="font-size:.78rem;color:var(--t3);margin-top:6px;">Not yet published. Results appear here once the school publishes them.</div>'+
+        '</div>';
+      el.appendChild(nd);
+      return;
+    }
     var subjects=g.subjects;
     var summary=RSMSAssessment.summarize(subjects);
     var avgScore=summary.percent===null?null:Math.round(summary.percent);
