@@ -1,5 +1,5 @@
 {
-  "version": "3.3.63",
+  "version": "3.3.64",
   "built": "",
-  "note": "v3.3.63: the gateway PIN sign-in now adopts its own custom-token session instead of signing it out. The pinAuth guard treated the fresh gateway token as a stale verified account and signed it out, so PIN-signed portals ran with no live Firebase session: strict-rules reads and writes were silently denied (empty student lists on clean devices, fallback term/session on the dashboard, and class-teacher forwards never reaching the cloud)."
+  "note": "v3.3.64: the auth code now loads under a version-stamped address so devices always fetch the fresh build; browser-cached stale code was keeping PIN sessions broken on 3.3.63 (page label updated, code did not). Listeners also re-attach once the session goes live."
 }

@@ -518,13 +518,13 @@ select.fi option { background: var(--card); color: var(--t1); }
 </style>
 <script src="rsms-config.js"></script>
 <script src="rsms-assessment.js"></script>
-<script src="rsms-firebase.js"></script>
+<script src="rsms-firebase.js?v=3.3.64"></script>
 <script src="rsms-subjects.js"></script>
 <script src="rsms-score-import.js"></script>
 <script src="rsms-ai-units.js"></script>
 <script src="rsms-plan-guard.js"></script>
 <script>
-window.RSMS_APP_VERSION='3.3.63';
+window.RSMS_APP_VERSION='3.3.64';
 /* The portal pages do not load rsms-pwa.js, so the update banner never
    reached signed-in staff. This stamp + guard keep the device on the
    current release before version-sensitive work such as Re-sync.
@@ -570,6 +570,9 @@ window.rsmsShowUpdateBanner=function(){
   b.onclick=function(){ b.textContent='Updating\u2026'; window.rsmsEnsureCurrentApp(null); };
   (document.body||document.documentElement).appendChild(b);
 };
+/* v3.3.64: a browser-cached stale copy of rsms-firebase.js carries an
+   older build stamp than this page; surface it the same way. */
+if(!window.RSMS_FB_BUILD || window.RSMS_FB_BUILD!==window.RSMS_APP_VERSION) window.rsmsShowUpdateBanner();
 try{
   fetch('version.json?r='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(v){
     var live=(v&&v.version)||'';
