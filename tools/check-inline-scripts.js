@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const html=['rsms-admin.html','rsms-teacher.html','rsms-classteacher.html','rsms-principal.html','rsms-results-print.html','rsms-student.html','rsms-parent.html','rsms-analytics.html'];
+const html=['rsms-admin.html','rsms-teacher.html','rsms-classteacher.html','rsms-principal.html','rsms-results-print.html','rsms-student.html','rsms-parent.html','rsms-analytics.html','rsms-hod.html','rsms-vp.html','rsms-hm.html','rsms-login.html','index.html'];
 const js=['rsms-core.js','rsms-assessment.js','rsms-score-import.js','rsms-roster.js','rsms-firebase.js','sw.js','tools/roster-backup-check.js'];
 let failures=0;
 for(const file of html){
