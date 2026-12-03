@@ -4,7 +4,7 @@
     Domain:   rsms.rehoteq.com (root paths, no prefix)
     ═══════════════════════════════════════════════════════ */
 
-var CACHE_NAME = 'rsms-v3.3.57-hod-live-results';
+var CACHE_NAME = 'rsms-v3.3.58-views-live-publish';
 
 var STATIC_ASSETS = [
   '/',

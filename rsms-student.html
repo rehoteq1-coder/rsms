@@ -1150,6 +1150,10 @@ function renderResults(){
   var el=document.getElementById('s-results-list')||document.getElementById('p-results-list')||document.getElementById('results-list');
   if(!el)return;
   var results=myResults();
+  /* v3.3.58: only published results show here. */
+  var _pub={}; try{ _pub=JSON.parse(localStorage.getItem('rsms_'+_sid()+'_published_results')||localStorage.getItem('rsms_published_results')||'{}'); }catch(e){}
+  var _cls0=MY_CLASS||'';
+  results=results.filter(function(r){ var c=r.class||_cls0; return !!(_pub[c]&&_pub[c][r.term||'']); });
   if(!results.length){
     el.innerHTML='<div class="empty-state">No results yet for this term.<br/>Check back after your teacher enters scores.</div>';
     return;

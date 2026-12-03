@@ -283,6 +283,24 @@ function gateTeacherResults(cls,term){
   toast('Results for '+cls+' ('+term+') are not yet published. The principal publishes results; only published results can be viewed or printed here.','error');
   return true;
 }
+function _viewerRole(){
+  var u={}; try{ u=JSON.parse(sessionStorage.getItem('rsms_user')||'{}'); }catch(e){}
+  return (u.role||'').toLowerCase();
+}
+/* v3.3.58: results are not available until the HM or Principal publishes them.
+   Admin roles may preview drafts (that is the review flow); teachers, class
+   teachers, students and parents only ever see published results. */
+function _gateUnpublished(cls,term){
+  if(_publishedFor(cls,term)) return false;
+  var r=_viewerRole();
+  if(r==='admin'||r==='owner'||r==='principal'||r==='hm'||r==='vp'||r==='hod') return false;
+  if(r==='teacher'||r==='classteacher'){
+    toast('Results for '+cls+' ('+term+') are not yet published. The principal publishes results; only published results can be viewed or printed here.','error');
+  } else {
+    toast('Results for '+cls+' ('+term+') are not yet published. Check back once the school publishes them.','error');
+  }
+  return true;
+}
 
 // ─────────────────────────────────────────────────────────────
 
@@ -532,6 +550,7 @@ function onClassChange(){
   var term = document.getElementById('term-sel').value;
   var sess = document.getElementById('sess-in').value||'2025/2026';
   if(!cls) return;
+  if(_gateUnpublished(cls, term)) return;
 
   loadScores(cls, term, sess);
 }
@@ -552,6 +571,15 @@ function loadScores(cls, term, sess){
   var scoped=schoolId?'rsms_'+schoolId+'_scores_'+suffix:null;
   var raw=(scoped && localStorage.getItem(scoped)) || localStorage.getItem('rsms_scores_'+suffix) || '{}';
   var data=JSON.parse(raw);
+  mergeScoreData(data, cls, term, sess);
+  currentSubjects.sort();
+  showPreview(cls, term, sess);
+  // Live refresh straight from the school database: a stale local copy must
+  // never hide scores already saved for this class.
+  liveRefreshScores(cls, term, sess, suffix);
+}
+
+function mergeScoreData(data, cls, term, sess){
   Object.keys(data).forEach(function(entryKey){
     var e=data[entryKey];
     if(!e||!e.stuId||!e.subject) return;
@@ -566,15 +594,43 @@ function loadScores(cls, term, sess){
       if(fullStu && sameClass(fullStu.class,cls)) currentStudents.push(fullStu);
     }
   });
+}
 
-  currentSubjects.sort();
-  showPreview(cls, term, sess);
+var _liveScoresTried={};
+function liveRefreshScores(cls, term, sess, suffix){
+  var schoolId=_sid();
+  if(!schoolId||typeof firebase==='undefined'||!firebase.database) return;
+  if(_liveScoresTried[suffix]) return;
+  _liveScoresTried[suffix]=true;
+  try{
+    firebase.database().ref('schools/'+schoolId+'/score_entries/'+suffix).once('value').then(function(snap){
+      var val=snap.val();
+      if(!val) return;
+      try{ var j=JSON.stringify(val); localStorage.setItem('rsms_scores_'+suffix,j); if(schoolId) localStorage.setItem('rsms_'+schoolId+'_scores_'+suffix,j); }catch(e){}
+      return firebase.database().ref('schools/'+schoolId+'/students').once('value').then(function(snap2){
+        var arr=[];
+        snap2.forEach(function(c){ var v=c.val(); if(v&&v.id) arr.push(v); });
+        if(arr.length){
+          STUDENTS=arr;
+          try{ localStorage.setItem((schoolId?'rsms_'+schoolId+'_':'rsms_')+'students',JSON.stringify(arr)); }catch(e){}
+        }
+        currentStudents = STUDENTS.filter(function(s){
+          return (s.class||'').trim().toLowerCase() === cls.trim().toLowerCase();
+        });
+        currentScores = {};
+        currentSubjects = [];
+        mergeScoreData(val, cls, term, sess);
+        currentSubjects.sort();
+        showPreview(cls, term, sess);
+      }).catch(function(){});
+    }).catch(function(){});
+  }catch(e){}
 }
 
 // ── PREVIEW ───────────────────────────────────────────────────
 function showPreview(cls, term, sess){
   if(_isEarlyYears(cls)){ toast('Creche, Baby Class and pre-school classes use the Progress Report card, not the terminal report.','error'); return; }
-  if(gateTeacherResults(cls,term)) return;
+  if(_gateUnpublished(cls,term)) return;
   var previewCard=document.getElementById('preview-card');
   var previewList=document.getElementById('preview-list');
   var genSection=document.getElementById('generate-section');
@@ -702,7 +758,7 @@ function generateCards(){
   if(!reportSchemes.length)reportSchemes.push(RSMSAssessment.forSchool(SCHOOL));
   var reportFields=RSMSAssessment.unionFields(reportSchemes);
   var componentLabels={ca1:'T1 / CA1',ca2:'T2 / CA2',ca3:'T3 / CA3',exam:'Exam'};
-  if(gateTeacherResults(cls,term)) return;
+  if(_gateUnpublished(cls,term)) return;
 
   if(!cls){toast('Select a class first','error');return;}
   if(!currentStudents.length){toast('No students loaded','error');return;}
