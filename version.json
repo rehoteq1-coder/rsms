@@ -1,5 +1,5 @@
 {
-  "version": "3.3.58",
-  "built": "2026-12-03T11:53:13+01:00",
-  "note": "v3.3.58: results stay hidden until the school publishes them. Live-first score loading extended to the Principal, HM and shared result page (VP, parents, students); teacher/class-teacher/student/parent roles are now blocked from viewing or printing unpublished results; the parent and student portals only show published terms; published_results now syncs to every portal device."
+  "version": "3.3.59",
+  "built": "",
+  "note": "v3.3.59: the school admin can block or unblock a student's result for unpaid fees. The block lives in the school database (result_blocks), syncs to every device, and hides the student's results on the student portal, parent portal and report cards; blocked students are also skipped when emailing results to parents. The school admin unblocks from Admin > Students with one tap."
 }

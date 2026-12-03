@@ -1150,6 +1150,12 @@ function renderResults(){
   var el=document.getElementById('s-results-list')||document.getElementById('p-results-list')||document.getElementById('results-list');
   if(!el)return;
   var results=myResults();
+  /* v3.3.59: the school can withhold results for unpaid fees. */
+  var _blk={}; try{ _blk=JSON.parse(localStorage.getItem('rsms_'+_sid()+'_result_blocks')||localStorage.getItem('rsms_result_blocks')||'{}'); }catch(e){ _blk={}; }
+  if(_blk[MY_ID]&&_blk[MY_ID].blocked===true){
+    el.innerHTML='<div class="empty-state" style="text-align:center;">&#128274; Result withheld: your fees are pending.<br/>Please clear your fees with the school office, then check back.</div>';
+    return;
+  }
   /* v3.3.58: only published results show here. */
   var _pub={}; try{ _pub=JSON.parse(localStorage.getItem('rsms_'+_sid()+'_published_results')||localStorage.getItem('rsms_published_results')||'{}'); }catch(e){}
   var _cls0=MY_CLASS||'';
