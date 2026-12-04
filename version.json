@@ -1,5 +1,5 @@
 {
-  "version": "3.3.65",
+  "version": "3.3.66",
   "built": "",
-  "note": "v3.3.65: the 'RSMS has a new version' banner no longer fires on a clean first visit (it treated every fresh service-worker install as an update, so the latest build advertised itself); it now appears only when a real update replaces an already-running worker. The PWA helper also loads under a version-stamped address."
+  "note": "v3.3.66: class names are matched with spacing ignored, so a class teacher whose staff row says 'JSS 1' still sees the students uploaded as 'JSS1' (JSS1-3 class teachers could not load their students, so CT comments could not be entered). The CT portal also snaps its class label to the spelling the students carry, and score lookups accept both spellings."
 }
