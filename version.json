@@ -1,5 +1,5 @@
 {
-  "version": "3.3.66",
+  "version": "3.3.67",
   "built": "",
-  "note": "v3.3.66: class names are matched with spacing ignored, so a class teacher whose staff row says 'JSS 1' still sees the students uploaded as 'JSS1' (JSS1-3 class teachers could not load their students, so CT comments could not be entered). The CT portal also snaps its class label to the spelling the students carry, and score lookups accept both spellings."
+  "note": "v3.3.67: update banner only fires when the running page is genuinely older than the server release; a clean visit on the latest build never sees it"
 }
