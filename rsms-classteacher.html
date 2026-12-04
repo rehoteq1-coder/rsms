@@ -528,10 +528,10 @@ select.fi option { background: var(--card); color: var(--t1); }
 <script src="rsms-config.js"></script>
 <script src="rsms-assessment.js"></script>
 <script src="rsms-subjects.js"></script>
-<script src="rsms-firebase.js?v=3.3.65"></script>
+<script src="rsms-firebase.js?v=3.3.66"></script>
 <script src="rsms-plan-guard.js"></script>
 <script>
-window.RSMS_APP_VERSION='3.3.65';
+window.RSMS_APP_VERSION='3.3.66';
 /* The portal pages do not load rsms-pwa.js, so the update banner never
    reached signed-in staff. This stamp + guard keep the device on the
    current release before version-sensitive work such as Re-sync.
@@ -629,7 +629,7 @@ function getSubjects(cls){
   staff.forEach(function(s){
     var sName=((s.surname||s.name||'')+' '+(s.firstname||'')).trim().toLowerCase();
     var taught=s.subjects||s.subject||'';
-    if(taught&&(!cls||(String(s.myClass||s.class||'').toLowerCase()===cls.toLowerCase())||sName===myName)){
+    if(taught&&(!cls||(sameClass(s.myClass||s.class,cls))||sName===myName)){
       taught.split(/[,;]/).forEach(function(sub){ var t=sub.trim(); if(t&&staffSubjects.indexOf(t)<0) staffSubjects.push(t); });
     }
   });
@@ -1458,7 +1458,7 @@ var MY_CLASS = '';
 
 // Tolerant class-name match: students and staff records often spell the same class differently (JSS1 vs JSS 1, Pry 3 vs Primary 3)
 function sameClass(a,b){
-  var n=function(v){return String(v||'').trim().replace(/\s+/g,' ').toLowerCase();};
+  var n=function(v){return String(v||'').trim().replace(/\s+/g,'').toLowerCase();};
   return !!n(a)&&n(a)===n(b);
 }
 
@@ -1466,6 +1466,44 @@ var MY_SUBJECTS = [];
 
 
 // Get students — optionally filtered by class
+/* A class can be spelled differently on the staff row ('JSS 1') and on the
+   student records ('JSS1'). sameClass compares with spacing ignored; when the
+   portal needs ONE spelling for keys (scores, signatures, forward pipeline),
+   snap to the spelling the students actually carry so it lines up with what
+   subject teachers and the results flow already use. */
+function _canonCls(cls){
+  cls=String(cls||'').trim(); if(!cls) return cls;
+  var all=(typeof RSMS!=='undefined'&&RSMS.students)?RSMS.students():[];
+  if(!all||!all.length) return cls;
+  var exact=null,counts={};
+  all.forEach(function(s){
+    if(!s) return; var c=String(s.class||'').trim(); if(!c) return;
+    if(String(c).replace(/\s+/g,' ').toLowerCase()===cls.replace(/\s+/g,' ').toLowerCase()) exact=exact||c;
+    if(sameClass(s.class,cls)) counts[c]=(counts[c]||0)+1;
+  });
+  if(exact) return exact;
+  var best='',n=0; for(var k in counts){ if(counts[k]>n){best=k;n=counts[k];} }
+  return best||cls;
+}
+function _scoreReadKeys(cls,term,sess){
+  var id=typeof _sid==='function'?_sid():'';
+  var c=String(cls||''),t=String(term||''),se=String(sess||'').replace('/','_');
+  var tv=t.replace(/\s+/g,'_'),out=[],seen={};
+  [c.replace(/\s+/g,'_'),c.replace(/\s+/g,'')].forEach(function(cv){
+    [(id?'rsms_'+id+'_scores_':'rsms_scores_')+cv+'_'+tv+'_'+se,'rsms_scores_'+cv+'_'+tv+'_'+se].forEach(function(k){
+      if(!seen[k]){seen[k]=1;out.push(k);}
+    });
+  });
+  return out;
+}
+function _loadScoreBag(cls,term,sess){
+  var merged={};
+  _scoreReadKeys(cls,term,sess).forEach(function(k){
+    var v=null; try{ v=JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ v=null; }
+    if(v&&typeof v==='object'&&!Array.isArray(v)){ for(var kk in v){ if(!(kk in merged)) merged[kk]=v[kk]; } }
+  });
+  return merged;
+}
 function getStudents(filterClass){
   var all=JSON.parse(_lsget('students')||'[]');
   if(filterClass) return all.filter(function(s){return sameClass(s.class,filterClass);});
@@ -1541,6 +1579,7 @@ function initPortal(){
     if(me2) MY_CLASS=me2.myClass||me2.class||'';
   }
   if(!MY_CLASS) MY_CLASS=localStorage.getItem('rsms_ct_class')||'';
+  MY_CLASS=_canonCls(MY_CLASS);
   MY_SUBJECTS = (ME.subjects||'').split(',').map(function(s){return s.trim();}).filter(Boolean);
   renderDash();
   initCarousel([
@@ -1561,6 +1600,7 @@ window.onPage_myworkflow  = renderMyWorkflow;
 function renderDash(){
   ME = RSMS.user ? RSMS.user() : (JSON.parse(sessionStorage.getItem('rsms_user')||'{}')||{});
   MY_CLASS = ME.myClass || ME.class || ME.myclass || '';
+  MY_CLASS=_canonCls(MY_CLASS);
   var students = RSMS.students();
   var myStudents = MY_CLASS ? students.filter(function(s){return sameClass(s.class,MY_CLASS);}) : [];
   var plans = WF.getAll('plans').filter(function(d){return d.by===ME.name;});
@@ -1592,6 +1632,7 @@ function renderDash(){
 function renderMyStudents(){
   ME = RSMS.user() || {};
   MY_CLASS = ME.myClass || ME.class || ME.myclass || MY_CLASS || '';
+  MY_CLASS=_canonCls(MY_CLASS);
   var el = document.getElementById('my-students-list');
   if(!el)return;
   var clsSel = document.getElementById('t-cls-filter');
@@ -1871,6 +1912,7 @@ function renderMarkRegister(){
   var el = document.getElementById('att-register-list'); if(!el)return;
   ME = RSMS.user()||{};
   MY_CLASS = ME.myClass||ME.class||MY_CLASS||'';
+  MY_CLASS=_canonCls(MY_CLASS);
   if(!MY_CLASS){
     el.innerHTML = '<div class="empty-state">Select a class above to load the register</div>';
     var sumEl0 = document.getElementById('att-summary');
@@ -2482,7 +2524,7 @@ function updateScoreSubjectProgress(){
   var term=(document.getElementById('sc-term')||{}).value||'First Term';
   var sess=((document.getElementById('sc-session')||{}).value||'2025/2026').trim();
   var saved={};
-  try{saved=JSON.parse(localStorage.getItem(_scoreKey(cls,term,sess))||localStorage.getItem('rsms_scores_'+cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_'))||'{}');}catch(e){}
+  try{saved=_loadScoreBag(cls,term,sess);}catch(e){saved={};}
   var filled=[];
   opts.forEach(function(o){
     var subj=o.value;
@@ -3126,10 +3168,8 @@ function _covNorm(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'')
 function _covData(cls,term){
   var sess=(JSON.parse(localStorage.getItem('rsms_school')||'{}')||{}).session||'2025/2026';
   var sid=typeof _sid==='function'?_sid():'';
-  var scoreKey=(sid?'rsms_'+sid+'_scores_':'rsms_scores_')+String(cls).replace(/\s+/g,'_')+'_'+String(term).replace(/\s+/g,'_')+'_'+sess.replace('/','_');
-  var unscoped='rsms_scores_'+String(cls).replace(/\s+/g,'_')+'_'+String(term).replace(/\s+/g,'_')+'_'+sess.replace('/','_');
   var raw={};
-  try{raw=JSON.parse(localStorage.getItem(scoreKey)||localStorage.getItem(unscoped)||'{}');}catch(e){}
+  try{ raw=_loadScoreBag(cls,term,sess); }catch(e){ raw={}; }
   var nStu=(JSON.parse((typeof _lsget==='function'?_lsget('students'):null)||rsmsCacheGetRaw('students')||'[]')).filter(function(s){return sameClass(s.class,cls);}).length;
   var entries={};
   Object.keys(raw).forEach(function(k){
@@ -3220,9 +3260,8 @@ function checkCTReadiness(cls,term){
   // Check scores exist for this class
   var sid=typeof _sid==='function'?_sid():'';
   var sess=(JSON.parse(localStorage.getItem('rsms_school')||'{}')||{}).session||'2025/2026';
-  var scoreKey=(sid?'rsms_'+sid+'_scores_':'rsms_scores_')+cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
-  var unscoped='rsms_scores_'+cls.replace(/\s+/g,'_')+'_'+term.replace(/\s+/g,'_')+'_'+sess.replace('/','_');
-  var scores=JSON.parse(localStorage.getItem(scoreKey)||localStorage.getItem(unscoped)||'{}');
+  var scores=_loadScoreBag(cls,term,sess);
+  var scoreCount=Object.keys(scores).length;
   var scoreCount=Object.keys(scores).length;
   // Check CT remarks
   var remarks=JSON.parse((typeof _lsget==='function'?_lsget('ct_remarks'):null)||rsmsCacheGetRaw('ct_remarks')||'{}');

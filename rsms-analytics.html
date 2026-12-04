@@ -258,7 +258,7 @@ html,body{min-height:100%;font-family:var(--sans);background:var(--bg);color:var
 <script>
 // Tolerant class-name match: records often spell the same class differently (KG1 vs KG 1, Creche vs Creche)
 function sameClass(a,b){
-  var n=function(v){return String(v||'').trim().replace(/\s+/g,' ').toLowerCase();};
+  var n=function(v){return String(v||'').trim().replace(/\s+/g,'').toLowerCase();};
   return !!n(a)&&n(a)===n(b);
 }
 

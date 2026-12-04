@@ -497,7 +497,7 @@ function populateSelect(selId, cls, selected){
 }
 // alias used in some portals
 function sameClass(a,b){
-  var n=function(v){return String(v||'').trim().replace(/\s+/g,' ').toLowerCase();};
+  var n=function(v){return String(v||'').trim().replace(/\s+/g,'').toLowerCase();};
   return !!n(a)&&n(a)===n(b);
 }
 

@@ -626,7 +626,7 @@ select.fi option{background:var(--card);color:var(--t1);}
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
 <script src="rsms-config.js"></script>
 <script src="rsms-assessment.js"></script>
-<script src="rsms-firebase.js?v=3.3.65"></script>
+<script src="rsms-firebase.js?v=3.3.66"></script>
 <script src="rsms-subjects.js"></script>
 <script src="rsms-roster.js"></script>
 <script src="rsms-ai-units.js"></script>
@@ -634,7 +634,7 @@ select.fi option{background:var(--card);color:var(--t1);}
 <script>
 // Tolerant class-name match: records often spell the same class differently (KG1 vs KG 1, Creche vs Creche)
 function sameClass(a,b){
-  var n=function(v){return String(v||'').trim().replace(/\s+/g,' ').toLowerCase();};
+  var n=function(v){return String(v||'').trim().replace(/\s+/g,'').toLowerCase();};
   return !!n(a)&&n(a)===n(b);
 }
 
@@ -5129,7 +5129,7 @@ function slResetPin(username){
 </script>
 <script src="rsms-notifications.js"></script>
 <script src="rsms-pw-toggle.js" defer></script><script>
-window.RSMS_APP_VERSION='3.3.65';
+window.RSMS_APP_VERSION='3.3.66';
 /* The portal pages do not load rsms-pwa.js, so the update banner never
    reached signed-in staff. This stamp + guard keep the device on the
    current release before version-sensitive work such as Re-sync.

@@ -9,7 +9,7 @@
 /* v3.3.64: the build this file was released with. Portals compare it
    against their own RSMS_APP_VERSION so a browser-cached stale copy of
    this file can never masquerade as the current release. */
-window.RSMS_FB_BUILD='3.3.65';
+window.RSMS_FB_BUILD='3.3.66';
 
 var RSMS_FB = (function(){
 
