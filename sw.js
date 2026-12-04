@@ -4,7 +4,7 @@
     Domain:   rsms.rehoteq.com (root paths, no prefix)
     ═══════════════════════════════════════════════════════ */
 
-var CACHE_NAME = 'rsms-v3.3.66-fresh-build-cache';
+var CACHE_NAME = 'rsms-v3.3.67-fresh-build-cache';
 
 var STATIC_ASSETS = [
   '/',
@@ -48,8 +48,8 @@ var STATIC_ASSETS = [
   '/rsms-core.js',
   '/rsms-core.css',
   '/rsms-firebase.js',
-  '/rsms-firebase.js?v=3.3.66',
-  '/rsms-pwa.js?v=3.3.66',
+  '/rsms-firebase.js?v=3.3.67',
+  '/rsms-pwa.js?v=3.3.67',
   '/rsms-config.js',
   '/rsms-auth.js',
   '/rsms-notifications.js',

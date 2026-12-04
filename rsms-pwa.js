@@ -128,22 +128,20 @@
       .then(function(r) { return r.ok ? r.json() : null; })
       .then(function(v) {
         if (!v || !v.version) return;
-        var seen = null;
-        try { seen = localStorage.getItem(UPDATE_KEY); } catch (e) {}
-        if (!seen) {
-          // No stored version means this copy of the app predates the update
-          // system. If a service worker already controls the page the device
-          // is an installed app running older files, so prompt it too;
-          // otherwise it is a brand-new visitor and we just take note.
-          var hadWorker = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
-          if (hadWorker) {
-            showUpdateBanner();
-          } else {
-            try { localStorage.setItem(UPDATE_KEY, v.version); } catch (e) {}
-          }
+        // The page's own stamp is the version actually running. When the
+        // server matches it this visit is already on the latest build, so
+        // no banner, no matter what the service worker is doing.
+        var page = String(window.RSMS_APP_VERSION || '');
+        if (page) {
+          if (page !== String(v.version)) { showUpdateBanner(); }
+          else { try { localStorage.setItem(UPDATE_KEY, v.version); } catch (e) {} }
           return;
         }
-        if (seen !== v.version) showUpdateBanner();
+        // Pages without a stamp: compare against the stored version only.
+        var seen = null;
+        try { seen = localStorage.getItem(UPDATE_KEY); } catch (e) {}
+        if (seen && seen !== String(v.version)) { showUpdateBanner(); }
+        else { try { localStorage.setItem(UPDATE_KEY, v.version); } catch (e) {} }
       })
       .catch(function() { /* offline: keep running the cached copy */ });
   }
